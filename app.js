@@ -1,9 +1,9 @@
 // =========================================================================
-// TOTAL NOTE v3.0 — Lógica Frontend
+// TOTAL NOTE v3.1 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
-const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbziOBMxs0Xy1tO4gc18j5ZchSU-e8cN3IEEL0U3kw1ymGl7Gf8XA-Fqwp0O2CIIljT13A/exec";
+const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbw0nTTecDbFWB_lEOUACoxT3pLfeGr53t6udYjQI1NyCuOPVfAWXodMIuxXvCfzRuX8vQ/exec";
 
 const NOMBRES_MESES = [
   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
