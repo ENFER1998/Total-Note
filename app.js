@@ -1,477 +1,1366 @@
-const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbziOBMxs0Xy1tO4gc18j5ZchSU-e8cN3IEEL0U3kw1ymGl7Gf8XA-Fqwp0O2CIIljT13A/exec";
-let stockDisponible = [];
+// =========================================================================
+// TOTAL NOTE v2.0 — Lógica Frontend
+// Conectado al Web App de Google Apps Script del usuario
+// =========================================================================
 
-document.addEventListener("DOMContentLoaded", () => {
-  let cache = localStorage.getItem("totalNote_datos");
-  if (cache) actualizarUI(JSON.parse(cache));
-  obtenerDatosAPI();
-  setInterval(obtenerDatosSilencioso, 12000);
+const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbziOBMxs0Xy1tO4gc18j5ZchSU-e8cN3IEEL0U3kw1ymGl7Gf8XA-Fqwp0O2CIIljT13A/exec";
+
+const NOMBRES_MESES = [
+  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+];
+
+const TITULOS_VISTA = {
+  "vista-dashboard": "Inicio",
+  "vista-cobrar": "Por Cobrar",
+  "vista-inventario": "Inventario & Ventas",
+  "vista-taller": "Taller",
+  "vista-deudas": "Obligaciones",
+  "vista-caja": "Movimientos de Caja"
+};
+
+const PALETA_GRAFICO = [
+  "#4f46e5", "#0ea5e9", "#f43f5e", "#f59e0b", "#10b981", "#8b5cf6", "#ec4899", "#64748b"
+];
+
+const monedaPYG = new Intl.NumberFormat("es-PY", {
+  style: "currency",
+  currency: "PYG",
+  maximumFractionDigits: 0
 });
 
-function toggleMenu() { document.getElementById('sidebar').classList.toggle('open'); document.getElementById('menu-overlay').classList.toggle('mostrar'); }
-function cerrarMenu() { document.getElementById('sidebar').classList.remove('open'); document.getElementById('menu-overlay').classList.remove('mostrar'); }
-function cambiarVista(vistaId) { document.querySelectorAll('.vista').forEach(v => v.classList.remove('activa')); document.getElementById(vistaId).classList.add('activa'); cerrarMenu(); }
-function abrirModal(id) { document.getElementById(id).classList.add('mostrar'); }
-function cerrarModal(id) { document.getElementById(id).classList.remove('mostrar'); }
-window.onclick = function(e) { if (e.target.classList.contains('modal')) e.target.classList.remove('mostrar'); }
-function limpiarTexto(txt) { return String(txt).replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
-
-function mostrarToast(mensaje) {
-  let toast = document.getElementById('toast-notificacion');
-  toast.innerText = mensaje; toast.classList.add('mostrar');
-  setTimeout(() => toast.classList.remove('mostrar'), 3000);
+function fmt(valor) {
+  return monedaPYG.format(Math.round(parseFloat(valor) || 0));
 }
 
-function toggleAlertas() {
-  document.getElementById('contenedor-alertas').classList.toggle('abierto');
-  let icono = document.getElementById('icono-alertas');
-  icono.style.transform = icono.style.transform === 'rotate(180deg)' ? 'rotate(0deg)' : 'rotate(180deg)';
+function escaparHTML(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function obtenerDatosAPI() {
-  fetch(URL_APPS_SCRIPT).then(r => r.json()).then(datos => {
-    localStorage.setItem("totalNote_datos", JSON.stringify(datos)); actualizarUI(datos);
-  }).catch(e => console.log("Cargando desde caché"));
+function limpiarJS(txt) {
+  return String(txt ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
 }
 
-function obtenerDatosSilencioso() {
-  fetch(URL_APPS_SCRIPT).then(r => r.json()).then(datos => {
-    let cacheActual = localStorage.getItem("totalNote_datos");
-    if(JSON.stringify(datos) !== cacheActual) { localStorage.setItem("totalNote_datos", JSON.stringify(datos)); actualizarUI(datos); }
-  }).catch(e => console.log("Sincronización pausada"));
+// Estado global
+let estadoDatos = null;
+let stockDisponible = [];
+let filtroCobrar = "pendientes";
+let filtroStockCat = "Todos";
+let filtroCajaTipo = "Todos";
+let mesDashboard = new Date().getMonth();
+let anioDashboard = new Date().getFullYear();
+
+// ==================== INICIALIZACIÓN ====================
+document.addEventListener("DOMContentLoaded", () => {
+  aplicarTemaGuardado();
+  aplicarPrivacidadGuardada();
+  actualizarSubtituloFecha();
+
+  const cache = localStorage.getItem("totalNote_datos");
+  if (cache) {
+    try {
+      estadoDatos = JSON.parse(cache);
+      actualizarUI(estadoDatos);
+    } catch (e) {
+      localStorage.removeItem("totalNote_datos");
+    }
+  }
+
+  obtenerDatosAPI(false);
+  setInterval(() => obtenerDatosAPI(true), 15000);
+});
+
+// ==================== TEMA & PRIVACIDAD ====================
+function aplicarTemaGuardado() {
+  const tema = localStorage.getItem("totalNote_theme") || "light";
+  document.documentElement.setAttribute("data-theme", tema);
+  actualizarIconoTema(tema);
 }
 
-function actualizarUI(datos) {
-  try {
-    document.getElementById('loader').style.display = 'none';
-    document.getElementById('main-content').style.display = 'block';
-    
-    if (datos.error) {
-        console.error("Error del backend:", datos.error);
-        let cache = localStorage.getItem("totalNote_datos");
-        if (cache) datos = JSON.parse(cache);
-    }
+function toggleTheme() {
+  const actual = document.documentElement.getAttribute("data-theme") || "light";
+  const nuevo = actual === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", nuevo);
+  localStorage.setItem("totalNote_theme", nuevo);
+  actualizarIconoTema(nuevo);
+}
 
-    let moneda = new Intl.NumberFormat('es-PY', { style: 'currency', currency: 'PYG' });
+function actualizarIconoTema(tema) {
+  const icTop = document.getElementById("theme-icon-top");
+  const icSide = document.getElementById("theme-icon-side");
+  const lblSide = document.getElementById("theme-label-side");
+  const clase = tema === "dark" ? "fas fa-sun" : "fas fa-moon";
+  if (icTop) icTop.className = clase;
+  if (icSide) icSide.className = clase;
+  if (lblSide) lblSide.innerText = tema === "dark" ? "Modo claro" : "Modo oscuro";
+}
 
-    let pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
-    let fechaHoy = new Date();
-    let diaAct = fechaHoy.getDate().toString().padStart(2, '0');
-    let mesAct = (fechaHoy.getMonth() + 1).toString().padStart(2, '0');
-    let anioAct = fechaHoy.getFullYear();
-    let fechaFijaHoy = `${diaAct}/${mesAct}/${anioAct}`;
-    let sufijoMesActual = `/${mesAct}/${anioAct}`;
-    const nombresMeses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
-    let nombreMesActual = nombresMeses[fechaHoy.getMonth()];
+function aplicarPrivacidadGuardada() {
+  const oculto = localStorage.getItem("totalNote_privacidad") === "1";
+  document.body.classList.toggle("privacidad-activa", oculto);
+  const ic = document.getElementById("icon-privacidad");
+  if (ic) ic.className = oculto ? "fas fa-eye-slash" : "fas fa-eye";
+}
 
-    // ========================================================
-    // 0. AUTO-REPARADOR DE FECHAS
-    // ========================================================
-    if (datos.listaCaja && datos.listaCaja.length > 0) {
-      datos.listaCaja.forEach(mov => {
-        let raw = String(mov.fecha || "").trim();
-        if (!raw || raw === "Sin fecha" || raw === "") {
-          mov.fecha = fechaFijaHoy;
-        } else {
-          let s = raw.split(",")[0].split(" ")[0];
-          let p = s.includes("/") ? s.split("/") : s.split("-");
-          if (p.length >= 3) {
-            let d = p[0].padStart(2, '0');
-            let m = p[1].padStart(2, '0');
-            let a = p[2].substring(0,4);
-            mov.fecha = `${d}/${m}/${a}`;
-          } else {
-            mov.fecha = fechaFijaHoy;
-          }
-        }
-        if (!mov.metodo) mov.metodo = "Efectivo";
-      });
-    }
+function togglePrivacidad() {
+  const oculto = !document.body.classList.contains("privacidad-activa");
+  document.body.classList.toggle("privacidad-activa", oculto);
+  localStorage.setItem("totalNote_privacidad", oculto ? "1" : "0");
+  const ic = document.getElementById("icon-privacidad");
+  if (ic) ic.className = oculto ? "fas fa-eye-slash" : "fas fa-eye";
+}
 
-    // ========================================================
-    // CÁLCULOS REALES
-    // ========================================================
-    let listaEgresosMes = (datos.listaCaja || []).filter(m => m.tipo === "Egreso" && m.fecha.includes(sufijoMesActual));
-    let ingresosRealesMes = (datos.listaCaja || []).filter(m => m.tipo === "Ingreso" && m.fecha.includes(sufijoMesActual)).reduce((acc, m) => acc + (parseFloat(m.monto)||0), 0);
-    let egresosRealesMes = listaEgresosMes.reduce((acc, m) => acc + (parseFloat(m.monto)||0), 0);
-    let neto = ingresosRealesMes - egresosRealesMes;
-
-    // 1. Dashboard - Tarjetas de Resumen
-    document.getElementById('val-ingresos').innerText = moneda.format(ingresosRealesMes);
-    document.getElementById('val-egresos').innerText = moneda.format(egresosRealesMes);
-    let elNeto = document.getElementById('val-neto');
-    elNeto.innerText = moneda.format(neto);
-    elNeto.style.color = neto < 0 ? "#ef4444" : "#10b981";
-    document.getElementById('val-saldo').innerText = moneda.format(datos.saldoCaja || 0);
-    document.getElementById('val-capital').innerText = moneda.format(datos.capitalInventario || 0);
-    document.getElementById('val-taller').innerText = moneda.format(datos.proyeccionTaller || 0);
-
-    // ========================================================
-    // DASHBOARD - GASTOS DEL MES
-    // ========================================================
-    let contGastos = document.getElementById('grafico-gastos');
-    if (contGastos) {
-      let cardGastos = contGastos.parentElement;
-      let h3Original = cardGastos.querySelector('h3');
-      if (h3Original) h3Original.style.display = 'none';
-      cardGastos.style.padding = '0'; contGastos.style.marginTop = '0';
-
-      let htmlGastos = `
-        <details style="width: 100%;">
-          <summary style="list-style: none; cursor: pointer; padding: 15px; display: flex; justify-content: space-between; align-items: center; outline: none; background: white;">
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <i class="fas fa-chart-pie" style="color: var(--primary); font-size: 1.2rem;"></i>
-              <h3 style="margin: 0; color: var(--primary); font-size: 1.1rem;">Gastos de ${nombreMesActual}</h3>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <strong style="color: var(--danger); font-size: 1.15rem;">${moneda.format(egresosRealesMes)}</strong>
-              <i class="fas fa-chevron-down" style="color: #94a3b8;"></i>
-            </div>
-          </summary>
-          <div style="padding: 15px; border-top: 1px solid #e2e8f0; background: #f8fafc;">
-      `;
-
-      if (listaEgresosMes.length > 0) {
-        let gastosAgrup = listaEgresosMes.reduce((acc, mov) => {
-          let cat = mov.categoria || "Otros"; let conc = mov.concepto || "Varios";
-          if (!acc[cat]) { acc[cat] = { total: 0, conceptos: {} }; }
-          acc[cat].total += parseFloat(mov.monto) || 0;
-          if (!acc[cat].conceptos[conc]) { acc[cat].conceptos[conc] = 0; }
-          acc[cat].conceptos[conc] += parseFloat(mov.monto) || 0;
-          return acc;
-        }, {});
-
-        let arrayGastos = Object.keys(gastosAgrup).map(cat => ({
-          categoria: cat, total: gastosAgrup[cat].total,
-          conceptos: Object.keys(gastosAgrup[cat].conceptos).map(c => ({ nombre: c, monto: gastosAgrup[cat].conceptos[c] })).sort((a, b) => b.monto - a.monto)
-        })).sort((a, b) => b.total - a.total);
-
-        let max = arrayGastos.length > 0 ? arrayGastos[0].total : 1;
-
-        arrayGastos.forEach(g => {
-          let pct = (g.total / max) * 100;
-          htmlGastos += `
-          <details style="margin-bottom:12px; background:white; border-radius:8px; border:1px solid #e2e8f0; overflow:hidden;">
-            <summary style="list-style:none; cursor:pointer; padding:12px;">
-              <div style="display:flex; justify-content:space-between; font-size:0.9rem; font-weight:bold; color:var(--primary);">
-                <span><i class="fas fa-chevron-down" style="color:#94a3b8; margin-right:6px; font-size:0.8rem;"></i> ${g.categoria}</span>
-                <span style="color:var(--danger);">${moneda.format(g.total)}</span>
-              </div>
-              <div style="background:#e2e8f0; border-radius:5px; height:6px; width:100%; margin-top:8px;">
-                <div style="background:var(--danger); height:100%; border-radius:5px; width:${pct}%;"></div>
-              </div>
-            </summary>
-            <div style="padding: 10px 15px; border-top: 1px solid #f1f5f9; background:#ffffff;">
-              <ul style="list-style:none; padding:0; margin:0; font-size:0.8rem;">
-                ${g.conceptos.map(c => `
-                  <li style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed #cbd5e1;">
-                    <span style="color:#64748b;"><i class="fas fa-angle-right" style="margin-right:4px; font-size:0.7rem; color:#cbd5e1;"></i> ${c.nombre}</span>
-                    <span style="color:#475569; font-weight:bold;">${moneda.format(c.monto)}</span>
-                  </li>
-                `).join('')}
-              </ul>
-            </div>
-          </details>`;
-        });
-      } else { htmlGastos += '<p style="font-size:0.9rem; color:#64748b; padding:5px; margin:0;">No hay gastos registrados este mes.</p>'; }
-      htmlGastos += `</div></details>`;
-      contGastos.innerHTML = htmlGastos;
-    }
-
-    // ========================================================
-    // INVENTARIO Y VENTAS
-    // ========================================================
-    stockDisponible = datos.productosStock || [];
-    let selectVenta = document.getElementById('ven-producto');
-    if(selectVenta) {
-      selectVenta.innerHTML = '<option value="">Selecciona qué vas a vender...</option>';
-      stockDisponible.forEach(prod => { selectVenta.innerHTML += `<option value="${prod.id}">${prod.nombre} - ${moneda.format(prod.precio)}</option>`; });
-    }
-
-    let ulStock = document.getElementById('ul-stock');
-    if(ulStock) {
-      ulStock.innerHTML = ''; let htmlStock = "";
-      if (datos.listaInventario && datos.listaInventario.length > 0) {
-        datos.listaInventario.forEach(item => {
-          htmlStock += `<li>
-            <div class="lista-texto"><strong>${item.desc}</strong><br>Costo: ${moneda.format(item.costo)} | Venta: ${moneda.format(item.precio)}</div>
-            <div style="display:flex; gap:5px; align-items:center;"><span class="badge-stock">${item.stock}</span><button class="btn-edit" onclick="abrirEditInv('${item.id}', '${item.tipo}', '${limpiarTexto(item.desc)}', ${item.costo}, ${item.precio}, ${item.stock}, ${item.minimo})"><i class="fas fa-pen"></i></button></div>
-          </li>`;
-        });
-      } else { htmlStock += "<li style='justify-content:center; color:#64748b;'>Inventario vacío.</li>"; }
-
-      let ventasList = (datos.listaCaja || []).filter(mov => mov.categoria === "Ventas" && mov.tipo === "Ingreso");
-      let totalVentas = ventasList.reduce((acc, v) => acc + (parseFloat(v.monto) || 0), 0);
-
-      htmlStock += `
-        <li style="background: transparent; border: none; padding: 0; margin-top: 25px; box-shadow: none;">
-          <details style="width: 100%; background: white; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden;">
-            <summary style="padding: 15px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; outline: none;">
-              <span style="color: var(--primary); font-size: 1.05rem;"><i class="fas fa-shopping-cart"></i> Historial de Ventas</span>
-              <span style="color: var(--success); font-size: 1.1rem;">${moneda.format(totalVentas)}</span>
-            </summary>
-            <div style="padding: 15px; border-top: 1px solid #e2e8f0;">
-              <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.9rem;">
-      `;
-
-      if (ventasList.length > 0) {
-        ventasList.forEach(v => {
-          htmlStock += `
-            <li style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px dashed #cbd5e1;">
-              <span style="color: #475569; line-height: 1.4;">
-                <strong style="color:var(--primary);">${v.concepto}</strong><br>
-                <small style="color: #94a3b8;"><i class="far fa-calendar-alt"></i> ${v.fecha} - ${v.metodo}</small>
-              </span>
-              <span style="color: var(--success); font-weight: bold; font-size: 1rem;">+ ${moneda.format(v.monto)}</span>
-            </li>
-          `;
-        });
-      } else { htmlStock += `<p style="color: #64748b; margin:0; text-align:center;">No hay ventas registradas aún.</p>`; }
-      htmlStock += `</ul></div></details></li>`;
-      ulStock.innerHTML = htmlStock;
-    }
-
-    // Taller
-    let ulTaller = document.getElementById('ul-taller');
-    if(ulTaller) {
-      ulTaller.innerHTML = '';
-      if (datos.listaTaller && datos.listaTaller.length > 0) {
-        datos.listaTaller.forEach(item => {
-          ulTaller.innerHTML += `<li>
-            <div class="lista-texto"><strong>${item.cliente}</strong><br><span>${item.equipo} - ${item.falla}</span><br><strong style="color:var(--warning); font-size:0.9rem;">Gs. ${item.presupuesto}</strong></div>
-            <div style="display:flex; flex-direction:column; gap:5px;">
-              <button class="btn-action" onclick="abrirCobro('${item.id}', '${limpiarTexto(item.cliente)}', '${limpiarTexto(item.equipo)}', ${item.presupuesto})">Cobrar</button>
-              <button class="btn-edit" onclick="abrirEditTaller('${item.id}', '${limpiarTexto(item.cliente)}', '${limpiarTexto(item.equipo)}', '${limpiarTexto(item.falla)}', ${item.presupuesto})"><i class="fas fa-pen"></i> Editar</button>
-            </div>
-          </li>`;
-        });
-      } else { ulTaller.innerHTML = "<li style='justify-content:center; color:#64748b;'>No hay equipos pendientes.</li>"; }
-    }
-
-    // 5. Vista DEUDAS
-    let ulDeudas = document.getElementById('ul-deudas');
-    if(ulDeudas) {
-      ulDeudas.innerHTML = '';
-      if (datos.listaDeudas && datos.listaDeudas.length > 0) {
-        let mesActualStrDeuda = `${anioAct}-${mesAct}`;
-        datos.listaDeudas.forEach(item => {
-          let pagadoLocal = pagosLocales[item.acreedor + "_" + mesActualStrDeuda];
-          let estaPagado = item.pagadoEsteMes || pagadoLocal;
-          let colorVenc = item.venceEn <= 5 ? "color:var(--danger);" : "color:var(--primary);";
-          let textoVenc = item.venceEn < 0 ? "¡Vencido!" : (item.venceEn === 0 ? "Vence HOY" : `En ${item.venceEn} d.`);
-
-          let botonAccion = estaPagado
-            ? `<button style="background:var(--success); color:white; border:none; padding:8px 10px; border-radius:8px; font-weight:bold; font-size:0.85rem;" disabled><i class="fas fa-check"></i> Al día</button>`
-            : `<button class="btn-action-pay" onclick="abrirPagoDeuda(${item.fila}, '${limpiarTexto(item.acreedor)}', ${item.monto})">Pagar</button>`;
-
-          let detalleEstado = estaPagado
-            ? '<span style="color:var(--success); font-weight:bold;"><i class="fas fa-check-circle"></i> Pagado este mes</span>'
-            : `<span>${item.cuotaInfo} - ${textoVenc}</span>`;
-
-          ulDeudas.innerHTML += `<li>
-            <div class="lista-texto">
-              <strong style="${estaPagado ? 'color:var(--primary);' : colorVenc}">${item.acreedor}</strong><br>
-              ${detalleEstado}<br>
-              <strong>${moneda.format(item.monto)}</strong>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:5px;">
-              ${botonAccion}
-              <button class="btn-edit" onclick="abrirEditDeuda(${item.fila}, '${limpiarTexto(item.acreedor)}', '${item.montoTotal}', '${item.montoCuota}', '${item.cuotaActual}', '${item.cuotasTotales}', '${item.diaVenc}')"><i class="fas fa-pen"></i> Editar</button>
-            </div>
-          </li>`;
-        });
-      } else { ulDeudas.innerHTML = "<li style='justify-content:center; color:#64748b;'>No hay deudas activas.</li>"; }
-    }
-
-    // ========================================================
-    // 6. Vista CAJA
-    // ========================================================
-    let ulCaja = document.getElementById('ul-caja');
-    if(ulCaja) {
-      ulCaja.innerHTML = '';
-      if (datos.listaCaja && datos.listaCaja.length > 0) {
-        const egresos = datos.listaCaja.filter(mov => mov.tipo === "Egreso");
-        const ingresos = datos.listaCaja.filter(mov => mov.tipo === "Ingreso");
-
-        let totalEgresos = egresos.reduce((acc, mov) => acc + (parseFloat(mov.monto) || 0), 0);
-        let totalIngresos = ingresos.reduce((acc, mov) => acc + (parseFloat(mov.monto) || 0), 0);
-
-        let htmlCaja = "";
-
-        // DESPLEGABLE SALIDAS
-        htmlCaja += `
-          <details style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 15px;" open>
-            <summary style="padding: 15px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; outline: none;">
-              <span style="color: var(--danger); font-size: 1.1rem;"><i class="fas fa-arrow-down"></i> Historial de Salidas</span>
-              <strong style="color: var(--danger); font-size: 1.1rem;">${moneda.format(totalEgresos)}</strong>
-            </summary>
-            <div style="padding: 10px; border-top: 1px solid #e2e8f0; background: #f8fafc;">
-        `;
-
-        const gastosAgrupados = egresos.reduce((acc, mov) => {
-          if (!acc[mov.categoria]) acc[mov.categoria] = { total: 0, detalles: [] };
-          acc[mov.categoria].total += parseFloat(mov.monto) || 0;
-          acc[mov.categoria].detalles.push(mov);
-          return acc;
-        }, {});
-
-        if (Object.keys(gastosAgrupados).length > 0) {
-          for (const categoria in gastosAgrupados) {
-            const grupo = gastosAgrupados[categoria];
-            htmlCaja += `
-              <details style="background: white; border: 1px solid #cbd5e1; border-radius: 6px; margin-bottom: 8px;">
-                <summary style="padding: 12px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; list-style: none;">
-                  <span><i class="fas fa-folder-open" style="color:#94a3b8; margin-right:5px;"></i> ${categoria}</span>
-                  <span style="color: var(--danger);">${moneda.format(grupo.total)}</span>
-                </summary>
-                <div style="padding: 10px 15px; border-top: 1px solid #e2e8f0;">
-                  <ul style="list-style: none; padding: 0; margin: 0; font-size: 0.85rem;">
-                    ${grupo.detalles.map(d => `
-                      <li style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed #cbd5e1;">
-                        <span>${d.concepto} <br><small style="color:#94a3b8;"><i class="far fa-calendar-alt"></i> ${d.fecha} -${d.metodo}</small></span>
-                        <span style="font-weight:600; color:#475569;">${moneda.format(d.monto)}</span>
-                      </li>
-                    `).join('')}
-                  </ul>
-                </div>
-              </details>`;
-          }
-        } else { htmlCaja += `<p style="color: #64748b; font-size: 0.9rem; margin: 5px;">No hay salidas registradas.</p>`; }
-        htmlCaja += `</div></details>`;
-
-        // DESPLEGABLE ENTRADAS
-        htmlCaja += `
-          <details style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 15px;">
-            <summary style="padding: 15px; font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; align-items: center; outline: none;">
-              <span style="color: var(--success); font-size: 1.1rem;"><i class="fas fa-arrow-up"></i> Historial de Entradas</span>
-              <strong style="color: var(--success); font-size: 1.1rem;">${moneda.format(totalIngresos)}</strong>
-            </summary>
-            <div style="padding: 10px; border-top: 1px solid #e2e8f0; background: #f8fafc;">
-        `;
-
-        if (ingresos.length > 0) {
-          htmlCaja += `<ul style="list-style: none; padding: 0; margin: 0;">`;
-          ingresos.forEach(ing => {
-            htmlCaja += `
-              <li style="background: white; padding: 12px; border-radius: 6px; border: 1px solid #cbd5e1; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
-                <div style="line-height:1.4;">
-                  <strong style="color:var(--primary);">${ing.concepto}</strong><br>
-                  <small style="color:#64748b;"><i class="far fa-calendar-alt"></i> ${ing.fecha} - ${ing.metodo}</small>
-                </div>
-                <strong style="color:var(--success); font-size:1.05rem;">+ ${moneda.format(ing.monto)}</strong>
-              </li>`;
-          });
-          htmlCaja += `</ul>`;
-        } else { htmlCaja += `<p style="color: #64748b; font-size: 0.9rem; margin: 5px;">No hay entradas registradas.</p>`; }
-        htmlCaja += `</div></details>`;
-
-        ulCaja.innerHTML = htmlCaja;
-      } else { ulCaja.innerHTML = "<li style='justify-content:center; color:#64748b;'>Sin movimientos.</li>"; }
-    }
-
-    // ========================================================
-    // 7. ALERTAS DASHBOARD
-    // ========================================================
-    let listaA = document.getElementById('lista-alertas');
-    if(listaA) {
-      listaA.innerHTML = ''; let numAlertas = 0;
-
-      if (datos.stockBajo && datos.stockBajo.length > 0) {
-        datos.stockBajo.forEach(aviso => {
-          listaA.innerHTML += `<li>
-            <span style="color:var(--primary); font-weight:bold; flex: 1;"><i class="fas fa-box" style="color:#f59e0b;"></i> ${aviso}</span>
-            <span class="texto-rojo" style="white-space: nowrap;">Comprar</span>
-          </li>`;
-          numAlertas++;
-        });
-      }
-
-      if (datos.alertasDeuda && datos.alertasDeuda.length > 0) {
-        let mesActualStrAlerta = `${anioAct}-${mesAct}`;
-        datos.alertasDeuda.forEach(deuda => {
-          let pagadoLocal = pagosLocales[deuda.acreedor + "_" + mesActualStrAlerta];
-          let deudaEnListaPrincipal = (datos.listaDeudas || []).find(d => d.acreedor === deuda.acreedor);
-          if (deuda.pagadoEsteMes || (deudaEnListaPrincipal && deudaEnListaPrincipal.pagadoEsteMes) || pagadoLocal) return;
-
-          let estadoTxt = deuda.diasFaltantes < 0 ? "¡VENCIDO!" : (deuda.diasFaltantes === 0 ? "Vence HOY" : `En ${deuda.diasFaltantes} días`);
-          listaA.innerHTML += `<li>
-            <span style="color:var(--primary); line-height: 1.4; flex: 1; padding-right: 10px;">
-              <strong><i class="fas fa-file-invoice-dollar" style="color:#ef4444;"></i> ${deuda.acreedor}</strong><br>
-              <span style="font-size:0.85rem; color:#64748b;">${deuda.cuotaInfo}</span><br>
-              <strong style="font-size:1.05rem;">${moneda.format(deuda.monto)}</strong>
-            </span>
-            <span class="texto-rojo" style="white-space: nowrap; font-weight: bold; text-align: right; display: flex; align-items: center;">${estadoTxt}</span>
-          </li>`;
-          numAlertas++;
-        });
-      }
-
-      let badge = document.getElementById('badge-alertas');
-      if (numAlertas === 0) {
-        listaA.innerHTML = '<li style="color:#10b981; font-weight:bold; justify-content:center; border:none;"><i class="fas fa-check-circle"></i> Todo en orden.</li>';
-        badge.innerHTML = '<i class="fas fa-check"></i>'; badge.style.background = 'var(--success)';
-      } else {
-        badge.innerText = numAlertas; badge.style.background = 'var(--danger)';
-      }
-    }
-  } catch (errorFatal) {
-    console.error("Error al actualizar la pantalla:", errorFatal);
+function actualizarSubtituloFecha() {
+  const hoy = new Date();
+  const el = document.getElementById("topbar-date");
+  if (el) {
+    el.innerText = `${hoy.getDate()} de ${NOMBRES_MESES[hoy.getMonth()]} · Total Note`;
   }
 }
 
-function autocompletarPrecio() { let id = document.getElementById('ven-producto').value; let prod = stockDisponible.find(p => p.id == id); if (prod) document.getElementById('ven-total').value = prod.precio * (document.getElementById('ven-cantidad').value || 1); }
-function abrirCobro(id, cli, eq, pres) { document.getElementById('cob-id').value = id; document.getElementById('cob-info').value = cli + " - " + eq; document.getElementById('cob-monto').value = pres; abrirModal('modal-cobro'); }
-function abrirPagoDeuda(fila, acreedor, monto) { document.getElementById('pag-fila').value = fila; document.getElementById('pag-acreedor').value = acreedor; document.getElementById('pag-monto').value = monto || ""; document.getElementById('pag-info').innerText = "Destino: " + acreedor; abrirModal('modal-pago-confirmar'); }
-function abrirEditInv(id, tipo, desc, costo, precio, stock, min) { document.getElementById('ei-id').value = id; document.getElementById('ei-tipo').value = tipo; document.getElementById('ei-desc').value = desc; document.getElementById('ei-costo').value = costo; document.getElementById('ei-precio').value = precio; document.getElementById('ei-stock').value = stock; document.getElementById('ei-min').value = min; abrirModal('modal-edit-inv'); }
-function abrirEditTaller(id, cli, eq, falla, pres) { document.getElementById('et-id').value = id; document.getElementById('et-cliente').value = cli; document.getElementById('et-equipo').value = eq; document.getElementById('et-falla').value = falla; document.getElementById('et-presupuesto').value = pres; abrirModal('modal-edit-taller'); }
-function abrirEditDeuda(fila, acre, total, cuota, act, tot, dia) { document.getElementById('ed-fila').value = fila; document.getElementById('ed-acreedor').value = acre; document.getElementById('ed-total').value = total; document.getElementById('ed-monto').value = cuota; document.getElementById('ed-cuota-actual').value = act; document.getElementById('ed-cuota-total').value = tot; document.getElementById('ed-dia').value = dia; abrirModal('modal-edit-deuda'); }
+// ==================== NAVEGACIÓN & MODALES ====================
+function toggleMenu() {
+  document.getElementById("sidebar").classList.toggle("open");
+  document.getElementById("menu-overlay").classList.toggle("mostrar");
+}
 
-function enviarVenta(e) { e.preventDefault(); let idProd = document.getElementById('ven-producto').value; let prodNombre = document.getElementById('ven-producto').options[document.getElementById('ven-producto').selectedIndex].text.split(" - ")[0]; procesarEnvio({accion: 'venta', idProducto: idProd, producto: prodNombre, cantidad: document.getElementById('ven-cantidad').value, total: document.getElementById('ven-total').value, metodo: document.getElementById('ven-metodo').value}, 'modal-venta', 'form-venta', 'btn-ven'); }
-function enviarCaja(e) { e.preventDefault(); procesarEnvio({accion: 'caja', tipo: document.getElementById('caja-tipo').value, categoria: document.getElementById('caja-categoria').value, concepto: document.getElementById('caja-concepto').value, monto: document.getElementById('caja-monto').value, metodo: document.getElementById('caja-metodo').value}, 'modal-caja', 'form-caja', 'btn-caja'); }
-function enviarTaller(e) { e.preventDefault(); procesarEnvio({accion: 'taller', cliente: document.getElementById('tal-cliente').value, equipo: document.getElementById('tal-equipo').value, falla: document.getElementById('tal-falla').value, presupuesto: document.getElementById('tal-presupuesto').value}, 'modal-taller', 'form-taller', 'btn-tal'); }
-function enviarInventario(e) { e.preventDefault(); procesarEnvio({accion: 'inventario', tipo: document.getElementById('inv-tipo').value, descripcion: document.getElementById('inv-desc').value, costo: document.getElementById('inv-costo').value, precio: document.getElementById('inv-precio').value, stock: document.getElementById('inv-stock').value, minimo: document.getElementById('inv-min').value, registrarGasto: document.getElementById('inv-gasto').checked}, 'modal-inventario', 'form-inventario', 'btn-inv'); }
-function enviarCobroTaller(e) { e.preventDefault(); procesarEnvio({accion: 'cobrar_taller', idOrden: document.getElementById('cob-id').value, concepto: document.getElementById('cob-info').value, montoCobrado: document.getElementById('cob-monto').value, metodo: document.getElementById('cob-metodo').value}, 'modal-cobro', 'form-cobro', 'btn-cob'); }
-function enviarEditInv(e) { e.preventDefault(); procesarEnvio({accion: 'editar_inventario', id: document.getElementById('ei-id').value, tipo: document.getElementById('ei-tipo').value, descripcion: document.getElementById('ei-desc').value, costo: document.getElementById('ei-costo').value, precio: document.getElementById('ei-precio').value, stock: document.getElementById('ei-stock').value, minimo: document.getElementById('ei-min').value}, 'modal-edit-inv', 'form-edit-inv', 'btn-ei'); }
-function enviarEditTaller(e) { e.preventDefault(); procesarEnvio({accion: 'editar_taller', id: document.getElementById('et-id').value, cliente: document.getElementById('et-cliente').value, equipo: document.getElementById('et-equipo').value, falla: document.getElementById('et-falla').value, presupuesto: document.getElementById('et-presupuesto').value}, 'modal-edit-taller', 'form-edit-taller', 'btn-et'); }
-function enviarEditDeuda(e) { e.preventDefault(); procesarEnvio({accion: 'editar_deuda', fila: document.getElementById('ed-fila').value, acreedor: document.getElementById('ed-acreedor').value, montoTotal: document.getElementById('ed-total').value || "", montoCuota: document.getElementById('ed-monto').value || "", cuotaActual: document.getElementById('ed-cuota-actual').value || "", cuotasTotales: document.getElementById('ed-cuota-total').value || "", diaVenc: document.getElementById('ed-dia').value}, 'modal-edit-deuda', 'form-edit-deuda', 'btn-ed'); }
+function cerrarMenu() {
+  document.getElementById("sidebar").classList.remove("open");
+  document.getElementById("menu-overlay").classList.remove("mostrar");
+}
 
-function enviarDeuda(e) { e.preventDefault(); procesarEnvio({accion: 'deuda', categoria: document.getElementById('deu-categoria').value, acreedor: document.getElementById('deu-acreedor').value, montoTotal: document.getElementById('deu-monto-total').value, cuotaActual: document.getElementById('deu-cuota-actual').value, cuotaTotal: document.getElementById('deu-cuota-total').value, montoCuota: document.getElementById('deu-monto-cuota').value, diaVencimiento: document.getElementById('deu-dia').value}, 'modal-deuda', 'form-deuda', 'btn-deu'); }
+function cambiarVista(vistaId) {
+  document.querySelectorAll(".vista").forEach(v => v.classList.remove("activa"));
+  const target = document.getElementById(vistaId);
+  if (target) target.classList.add("activa");
+
+  document.querySelectorAll(".nav-link, .bn-item").forEach(el => {
+    el.classList.toggle("active", el.getAttribute("data-vista") === vistaId);
+  });
+
+  const titulo = document.getElementById("topbar-title");
+  if (titulo) titulo.innerText = TITULOS_VISTA[vistaId] || "Total Note";
+
+  cerrarMenu();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function abrirModal(id) {
+  const m = document.getElementById(id);
+  if (m) m.classList.add("mostrar");
+}
+
+function cerrarModal(id) {
+  const m = document.getElementById(id);
+  if (m) m.classList.remove("mostrar");
+}
+
+window.addEventListener("click", (e) => {
+  if (e.target.classList.contains("modal")) e.target.classList.remove("mostrar");
+});
+
+function abrirCajaConTipo(tipo) {
+  const sel = document.getElementById("caja-tipo");
+  sel.value = tipo;
+  cambiarCatCaja();
+  abrirModal("modal-caja");
+}
+
+function cambiarCatCaja() {
+  const tipo = document.getElementById("caja-tipo").value;
+  const catInput = document.getElementById("caja-categoria");
+  if (tipo === "Ingreso" && !catInput.value) {
+    catInput.value = "Ajuste Capital";
+  }
+}
+
+function toggleMetodoPorCobrar() {
+  const chk = document.getElementById("pc-descontar-caja");
+  const wrap = document.getElementById("pc-metodo-wrap");
+  if (wrap) wrap.style.display = chk.checked ? "block" : "none";
+}
+
+function toggleAlertas() {
+  document.getElementById("contenedor-alertas").classList.toggle("abierto");
+  document.getElementById("icono-alertas").classList.toggle("rotado");
+}
+
+function mostrarToast(mensaje, esError = false) {
+  const toast = document.getElementById("toast-notificacion");
+  const text = document.getElementById("toast-text");
+  const icon = document.getElementById("toast-icon");
+  text.innerText = mensaje;
+  toast.classList.toggle("error", esError);
+  icon.className = esError ? "fas fa-circle-exclamation" : "fas fa-circle-check";
+  toast.classList.add("mostrar");
+  setTimeout(() => toast.classList.remove("mostrar"), 3000);
+}
+
+// ==================== SYNC & FETCH ====================
+function setSyncState(estado, texto) {
+  const dotTop = document.getElementById("sync-dot-top");
+  const sideText = document.getElementById("sync-text-side");
+  const sideDot = document.querySelector("#sync-status-side .sync-dot");
+
+  [dotTop, sideDot].forEach(d => {
+    if (!d) return;
+    d.classList.remove("syncing", "error");
+    if (estado === "syncing") d.classList.add("syncing");
+    if (estado === "error") d.classList.add("error");
+  });
+  if (sideText && texto) sideText.innerText = texto;
+}
+
+function recargarManual() {
+  const btn = document.getElementById("btn-refresh");
+  if (btn) btn.classList.add("spinning");
+  obtenerDatosAPI(false).finally(() => {
+    if (btn) setTimeout(() => btn.classList.remove("spinning"), 400);
+  });
+}
+
+function obtenerDatosAPI(silencioso = false) {
+  setSyncState("syncing", "Sincronizando...");
+  return fetch(URL_APPS_SCRIPT)
+    .then(r => r.json())
+    .then(datos => {
+      if (datos.error) throw new Error(datos.error);
+      const cacheActual = localStorage.getItem("totalNote_datos");
+      const nuevoJSON = JSON.stringify(datos);
+      if (!silencioso || nuevoJSON !== cacheActual) {
+        localStorage.setItem("totalNote_datos", nuevoJSON);
+        estadoDatos = datos;
+        actualizarUI(datos);
+      }
+      setSyncState("ok", "Sincronizado");
+    })
+    .catch(err => {
+      console.warn("Error de sincronización:", err);
+      setSyncState("error", "Sin conexión");
+      if (!estadoDatos) {
+        document.getElementById("loader").style.display = "none";
+        document.getElementById("empty-offline").style.display = "block";
+      }
+    });
+}
+
+// ==================== NORMALIZADOR DE FECHAS ====================
+function normalizarFechaStr(raw, fallback) {
+  const txt = String(raw || "").trim();
+  if (!txt || txt === "Sin fecha") return fallback;
+  const s = txt.split(",")[0].split(" ")[0];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [a, m, d] = s.split("-");
+    return `${d}/${m}/${a}`;
+  }
+  const p = s.includes("/") ? s.split("/") : s.split("-");
+  if (p.length >= 3) {
+    const d = p[0].padStart(2, "0");
+    const m = p[1].padStart(2, "0");
+    const a = p[2].substring(0, 4);
+    if (!isNaN(Number(d)) && !isNaN(Number(m)) && a.length === 4) {
+      return `${d}/${m}/${a}`;
+    }
+  }
+  return fallback;
+}
+
+function obtenerClaveMes(fechaDDMMYYYY) {
+  const partes = String(fechaDDMMYYYY || "").split("/");
+  if (partes.length === 3) return `${partes[2]}-${partes[1]}`;
+  return "";
+}
+
+// ==================== RENDER PRINCIPAL ====================
+function actualizarUI(datos) {
+  try {
+    document.getElementById("loader").style.display = "none";
+    document.getElementById("empty-offline").style.display = "none";
+    document.getElementById("main-content").style.display = "block";
+
+    const hoy = new Date();
+    const fechaFijaHoy = `${String(hoy.getDate()).padStart(2, "0")}/${String(hoy.getMonth() + 1).padStart(2, "0")}/${hoy.getFullYear()}`;
+
+    // Reparar fechas en listaCaja
+    if (Array.isArray(datos.listaCaja)) {
+      datos.listaCaja.forEach(mov => {
+        mov.fecha = normalizarFechaStr(mov.fecha, fechaFijaHoy);
+        if (!mov.metodo) mov.metodo = "Efectivo";
+        if (!mov.categoria) mov.categoria = "Otros";
+      });
+    } else {
+      datos.listaCaja = [];
+    }
+
+    if (!Array.isArray(datos.listaInventario)) datos.listaInventario = [];
+    if (!Array.isArray(datos.listaTaller)) datos.listaTaller = [];
+    if (!Array.isArray(datos.listaDeudas)) datos.listaDeudas = [];
+    if (!Array.isArray(datos.listaPorCobrar)) datos.listaPorCobrar = [];
+
+    poblarSelectorMesesCaja(datos.listaCaja);
+    renderDashboard(datos);
+    renderPorCobrar();
+    renderInventario();
+    renderTaller();
+    renderDeudas(datos);
+    renderCaja();
+    actualizarBadgesNav(datos);
+  } catch (err) {
+    console.error("Error al renderizar Total Note:", err);
+  }
+}
+
+function actualizarBadgesNav(datos) {
+  const cantCobrar = (datos.listaPorCobrar || []).filter(i => i.estado !== "Cobrado").length;
+  const bCob = document.getElementById("nav-badge-cobrar");
+  if (bCob) {
+    bCob.style.display = cantCobrar > 0 ? "inline-flex" : "none";
+    bCob.innerText = cantCobrar;
+  }
+
+  const cantTaller = (datos.listaTaller || []).length;
+  const bTal = document.getElementById("nav-badge-taller");
+  if (bTal) {
+    bTal.style.display = cantTaller > 0 ? "inline-flex" : "none";
+    bTal.innerText = cantTaller;
+  }
+
+  const pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
+  const hoy = new Date();
+  const claveMes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  const cantDeudas = (datos.listaDeudas || []).filter(d => !d.pagadoEsteMes && !pagosLocales[`${d.acreedor}_${claveMes}`]).length;
+  const bDeu = document.getElementById("nav-badge-deudas");
+  if (bDeu) {
+    bDeu.style.display = cantDeudas > 0 ? "inline-flex" : "none";
+    bDeu.innerText = cantDeudas;
+  }
+}
+
+// ==================== 1. DASHBOARD ====================
+function cambiarMesDashboard(delta) {
+  mesDashboard += delta;
+  if (mesDashboard < 0) { mesDashboard = 11; anioDashboard--; }
+  if (mesDashboard > 11) { mesDashboard = 0; anioDashboard++; }
+  if (estadoDatos) renderDashboard(estadoDatos);
+}
+
+function renderDashboard(datos) {
+  const mesStr = String(mesDashboard + 1).padStart(2, "0");
+  const sufijoMes = `/${mesStr}/${anioDashboard}`;
+  const nombreMes = NOMBRES_MESES[mesDashboard];
+
+  document.getElementById("dash-mes-label").innerText = `${nombreMes} ${anioDashboard}`;
+  document.getElementById("titulo-gastos-mes").innerText = `Gastos de ${nombreMes}`;
+
+  const movsMes = datos.listaCaja.filter(m => m.fecha.includes(sufijoMes));
+  const egresosMes = movsMes.filter(m => m.tipo === "Egreso");
+  const ingresosTotal = movsMes.filter(m => m.tipo === "Ingreso").reduce((a, m) => a + (parseFloat(m.monto) || 0), 0);
+  const egresosTotal = egresosMes.reduce((a, m) => a + (parseFloat(m.monto) || 0), 0);
+  const neto = ingresosTotal - egresosTotal;
+
+  const elNeto = document.getElementById("val-neto");
+  elNeto.innerText = fmt(neto);
+  elNeto.style.color = neto < 0 ? "#fb7185" : "#ffffff";
+
+  document.getElementById("val-ingresos").innerText = fmt(ingresosTotal);
+  document.getElementById("val-egresos").innerText = fmt(egresosTotal);
+  document.getElementById("val-saldo").innerText = fmt(datos.saldoCaja || 0);
+  document.getElementById("total-gastos-panel").innerText = fmt(egresosTotal);
+
+  // KPIs
+  const porCobrarActivos = datos.listaPorCobrar.filter(i => i.estado !== "Cobrado");
+  const totalPorCobrar = porCobrarActivos.reduce((a, i) => a + (parseFloat(i.saldoPendiente) || Math.max(0, (i.montoTotal || 0) - (i.montoCobrado || 0))), 0);
+  document.getElementById("val-por-cobrar").innerText = fmt(totalPorCobrar);
+  document.getElementById("kpi-cobrar-count").innerText = `${porCobrarActivos.length} act.`;
+
+  document.getElementById("val-capital").innerText = fmt(datos.capitalInventario || 0);
+  document.getElementById("kpi-stock-count").innerText = `${datos.listaInventario.length} ítem`;
+
+  document.getElementById("val-taller").innerText = fmt(datos.proyeccionTaller || 0);
+  document.getElementById("kpi-taller-count").innerText = `${datos.listaTaller.length} eq.`;
+
+  const pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
+  const hoy = new Date();
+  const claveMesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  const deudasPend = datos.listaDeudas.filter(d => !d.pagadoEsteMes && !pagosLocales[`${d.acreedor}_${claveMesActual}`]);
+  const totalDeudasPend = deudasPend.reduce((a, d) => a + (parseFloat(d.monto) || 0), 0);
+  document.getElementById("val-deudas-pend").innerText = fmt(totalDeudasPend);
+  document.getElementById("kpi-deudas-count").innerText = `${deudasPend.length} pend.`;
+
+  renderDonutGastos(egresosMes, egresosTotal);
+  renderAlertas(datos, pagosLocales, claveMesActual);
+}
+
+function renderDonutGastos(listaEgresos, total) {
+  const cont = document.getElementById("grafico-gastos");
+  if (!cont) return;
+
+  if (listaEgresos.length === 0 || total <= 0) {
+    cont.innerHTML = `<div class="empty-state" style="padding:24px 16px;">
+      <div class="empty-icon"><i class="fas fa-chart-pie"></i></div>
+      <h3>Sin gastos este mes</h3>
+      <p style="margin:0;">Cuando registres egresos vas a ver la distribución acá.</p>
+    </div>`;
+    return;
+  }
+
+  const agrupado = listaEgresos.reduce((acc, mov) => {
+    const cat = mov.categoria || "Otros";
+    const conc = mov.concepto || "Varios";
+    if (!acc[cat]) acc[cat] = { total: 0, conceptos: {} };
+    const m = parseFloat(mov.monto) || 0;
+    acc[cat].total += m;
+    acc[cat].conceptos[conc] = (acc[cat].conceptos[conc] || 0) + m;
+    return acc;
+  }, {});
+
+  const items = Object.keys(agrupado)
+    .map(cat => ({
+      categoria: cat,
+      total: agrupado[cat].total,
+      pct: (agrupado[cat].total / total) * 100,
+      conceptos: Object.keys(agrupado[cat].conceptos)
+        .map(c => ({ nombre: c, monto: agrupado[cat].conceptos[c] }))
+        .sort((a, b) => b.monto - a.monto)
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  // Construir SVG Donut
+  const r = 64;
+  const cx = 85, cy = 85;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  const segmentosSVG = items.map((item, idx) => {
+    const color = PALETA_GRAFICO[idx % PALETA_GRAFICO.length];
+    const dash = (item.pct / 100) * circ;
+    const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${color}" stroke-width="20"
+      stroke-dasharray="${dash.toFixed(2)} ${(circ - dash).toFixed(2)}"
+      stroke-dashoffset="${(-offset).toFixed(2)}"
+      transform="rotate(-90 ${cx} ${cy})" />`;
+    offset += dash;
+    return seg;
+  }).join("");
+
+  const maxCat = items[0].total || 1;
+  const listaHTML = items.map((g, idx) => {
+    const color = PALETA_GRAFICO[idx % PALETA_GRAFICO.length];
+    const barPct = (g.total / maxCat) * 100;
+    return `
+      <details class="cat-item">
+        <summary>
+          <div class="cat-top">
+            <span class="cat-name">
+              <span class="cat-dot" style="background:${color};"></span>
+              <span>${escaparHTML(g.categoria)}</span>
+              <span class="cat-pct">${g.pct.toFixed(0)}%</span>
+            </span>
+            <span class="tabular">${fmt(g.total)}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:${barPct.toFixed(1)}%; background:${color};"></div>
+          </div>
+        </summary>
+        <div class="cat-details">
+          ${g.conceptos.map(c => `
+            <div class="cat-detail-row">
+              <span class="text-muted">${escaparHTML(c.nombre)}</span>
+              <strong class="tabular">${fmt(c.monto)}</strong>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    `;
+  }).join("");
+
+  cont.innerHTML = `
+    <div class="spending-layout">
+      <div class="donut-wrap">
+        <svg width="170" height="170" viewBox="0 0 170 170" aria-label="Gráfico de gastos">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--border)" stroke-width="20" />
+          ${segmentosSVG}
+        </svg>
+        <div class="donut-center">
+          <small>Total</small>
+          <strong class="monto-sensible tabular">${items.length} cat.</strong>
+        </div>
+      </div>
+      <div class="cat-list">${listaHTML}</div>
+    </div>
+  `;
+}
+
+function renderAlertas(datos, pagosLocales, claveMesActual) {
+  const ul = document.getElementById("lista-alertas");
+  const badge = document.getElementById("badge-alertas");
+  if (!ul || !badge) return;
+
+  let html = "";
+  let total = 0;
+
+  // Stock bajo
+  (datos.stockBajo || []).forEach(aviso => {
+    total++;
+    html += `<li>
+      <div class="item-left">
+        <span class="avatar av-amber" style="width:36px;height:36px;"><i class="fas fa-box"></i></span>
+        <div class="item-info">
+          <div class="item-title" style="font-size:0.86rem;">${escaparHTML(aviso)}</div>
+          <div class="item-meta">Stock bajo</div>
+        </div>
+      </div>
+      <span class="badge-pill badge-amber">Reponer</span>
+    </li>`;
+  });
+
+  // Deudas próximas o vencidas
+  (datos.alertasDeuda || []).forEach(deuda => {
+    const pagadoLocal = pagosLocales[`${deuda.acreedor}_${claveMesActual}`];
+    const ref = (datos.listaDeudas || []).find(d => d.acreedor === deuda.acreedor);
+    if (deuda.pagadoEsteMes || (ref && ref.pagadoEsteMes) || pagadoLocal) return;
+    total++;
+    const estado = deuda.diasFaltantes < 0 ? "Vencido" : (deuda.diasFaltantes === 0 ? "Hoy" : `${deuda.diasFaltantes} d.`);
+    html += `<li>
+      <div class="item-left">
+        <span class="avatar av-rose" style="width:36px;height:36px;"><i class="fas fa-file-invoice-dollar"></i></span>
+        <div class="item-info">
+          <div class="item-title" style="font-size:0.86rem;">${escaparHTML(deuda.acreedor)}</div>
+          <div class="item-meta">${escaparHTML(deuda.cuotaInfo)} · <strong class="monto-sensible">${fmt(deuda.monto)}</strong></div>
+        </div>
+      </div>
+      <span class="badge-pill badge-rose">${estado}</span>
+    </li>`;
+  });
+
+  // Por cobrar vencidos o próximos
+  (datos.alertasPorCobrar || []).forEach(pc => {
+    total++;
+    const estado = pc.diasFaltantes < 0 ? "Vencido" : (pc.diasFaltantes === 0 ? "Hoy" : `${pc.diasFaltantes} d.`);
+    html += `<li>
+      <div class="item-left">
+        <span class="avatar av-cyan" style="width:36px;height:36px;"><i class="fas fa-hand-holding-dollar"></i></span>
+        <div class="item-info">
+          <div class="item-title" style="font-size:0.86rem;">Cobrar a ${escaparHTML(pc.persona)}</div>
+          <div class="item-meta">${escaparHTML(pc.concepto)} · <strong class="monto-sensible">${fmt(pc.saldoPendiente)}</strong></div>
+        </div>
+      </div>
+      <span class="badge-pill ${pc.diasFaltantes < 0 ? "badge-rose" : "badge-cyan"}">${estado}</span>
+    </li>`;
+  });
+
+  if (total === 0) {
+    ul.innerHTML = `<li style="justify-content:center; color:var(--emerald); font-weight:700; font-size:0.88rem;">
+      <i class="fas fa-circle-check"></i> Todo al día, sin alertas pendientes
+    </li>`;
+    badge.innerHTML = '<i class="fas fa-check"></i>';
+    badge.className = "badge-pill badge-emerald";
+  } else {
+    ul.innerHTML = html;
+    badge.innerText = total;
+    badge.className = "badge-pill badge-rose";
+  }
+}
+
+// ==================== 2. POR COBRAR ====================
+function setFiltroCobrar(filtro) {
+  filtroCobrar = filtro;
+  document.querySelectorAll("#filtro-cobrar .seg-btn").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-filtro") === filtro);
+  });
+  renderPorCobrar();
+}
+
+function renderPorCobrar() {
+  const cont = document.getElementById("lista-por-cobrar");
+  if (!cont || !estadoDatos) return;
+
+  const lista = estadoDatos.listaPorCobrar || [];
+  const activos = lista.filter(i => i.estado !== "Cobrado");
+  const totalPend = activos.reduce((a, i) => a + (parseFloat(i.saldoPendiente) || Math.max(0, i.montoTotal - i.montoCobrado)), 0);
+  const totalRec = lista.reduce((a, i) => a + (parseFloat(i.montoCobrado) || 0), 0);
+
+  document.getElementById("cobrar-total-pendiente").innerText = fmt(totalPend);
+  document.getElementById("cobrar-cant-activos").innerText = activos.length;
+  document.getElementById("cobrar-total-recuperado").innerText = fmt(totalRec);
+
+  const q = (document.getElementById("buscar-cobrar")?.value || "").trim().toLowerCase();
+  const filtrada = lista.filter(item => {
+    if (filtroCobrar === "pendientes" && item.estado === "Cobrado") return false;
+    if (filtroCobrar === "cobrados" && item.estado !== "Cobrado") return false;
+    if (q) {
+      const txt = `${item.persona} ${item.concepto} ${item.nota || ""}`.toLowerCase();
+      if (!txt.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtrada.length === 0) {
+    cont.innerHTML = `<div class="empty-state">
+      <div class="empty-icon"><i class="fas fa-hand-holding-dollar"></i></div>
+      <h3>${filtroCobrar === "cobrados" ? "Aún no hay cobros cerrados" : "Nada pendiente por cobrar"}</h3>
+      <p>Registrá un gasto compartido, préstamo o compra para otro y no pierdas el rastro entre meses.</p>
+      <button class="btn btn-cyan" onclick="abrirModal('modal-por-cobrar')"><i class="fas fa-plus"></i> Nuevo registro</button>
+    </div>`;
+    return;
+  }
+
+  cont.innerHTML = filtrada.map(item => {
+    const total = parseFloat(item.montoTotal) || 0;
+    const cobrado = parseFloat(item.montoCobrado) || 0;
+    const saldo = Math.max(0, total - cobrado);
+    const pct = total > 0 ? Math.min(100, (cobrado / total) * 100) : 0;
+    const inicial = (item.persona || "?").trim().charAt(0).toUpperCase();
+    const vencido = item.estado !== "Cobrado" && item.diasParaCobro !== null && item.diasParaCobro < 0;
+
+    let badge = `<span class="badge-pill badge-cyan">Pendiente</span>`;
+    let avClass = "av-cyan";
+    let barColor = "var(--cyan)";
+    if (item.estado === "Cobrado") {
+      badge = `<span class="badge-pill badge-emerald"><i class="fas fa-check"></i> Cobrado</span>`;
+      avClass = "av-emerald";
+      barColor = "var(--emerald)";
+    } else if (vencido) {
+      badge = `<span class="badge-pill badge-rose">Vencido</span>`;
+      avClass = "av-rose";
+      barColor = "var(--rose)";
+    } else if (item.estado === "Parcial") {
+      badge = `<span class="badge-pill badge-amber">Parcial</span>`;
+      avClass = "av-amber";
+      barColor = "var(--amber)";
+    }
+
+    const metaFecha = item.fechaEstimadaStr
+      ? `<span><i class="far fa-clock"></i> Est: ${escaparHTML(item.fechaEstimadaStr)}</span>`
+      : "";
+
+    return `
+      <div class="item-card">
+        <div class="item-card-row">
+          <div class="item-left">
+            <div class="avatar ${avClass}">${escaparHTML(inicial)}</div>
+            <div class="item-info">
+              <div class="item-title">${escaparHTML(item.persona)} · ${escaparHTML(item.concepto)}</div>
+              <div class="item-meta">
+                ${badge}
+                <span><i class="far fa-calendar"></i> ${escaparHTML(item.fecha)}</span>
+                ${metaFecha}
+              </div>
+              ${item.nota ? `<div class="item-meta" style="margin-top:3px;"><i class="far fa-note-sticky"></i> ${escaparHTML(item.nota)}</div>` : ""}
+            </div>
+          </div>
+          <div class="item-right">
+            <div class="item-amount monto-sensible ${item.estado === "Cobrado" ? "text-emerald" : ""}">${fmt(item.estado === "Cobrado" ? total : saldo)}</div>
+            <small class="text-muted" style="font-size:0.7rem;">${item.estado === "Cobrado" ? "Total" : "Pendiente"}</small>
+          </div>
+        </div>
+
+        ${total > 0 ? `
+          <div>
+            <div class="progress-meta">
+              <span class="monto-sensible">Cobrado: ${fmt(cobrado)} de ${fmt(total)}</span>
+              <span>${pct.toFixed(0)}%</span>
+            </div>
+            <div class="bar-track" style="margin-top:0;">
+              <div class="bar-fill" style="width:${pct.toFixed(1)}%; background:${barColor};"></div>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="item-actions">
+          <button class="btn btn-soft btn-sm" onclick="abrirEditPorCobrar('${limpiarJS(item.id)}', '${limpiarJS(item.persona)}', '${limpiarJS(item.concepto)}', ${total}, ${cobrado}, '${limpiarJS(item.fechaEstimada || "")}', '${limpiarJS(item.nota || "")}')">
+            <i class="fas fa-pen"></i> Editar
+          </button>
+          ${item.estado !== "Cobrado" ? `
+            <button class="btn btn-emerald btn-sm" onclick="abrirCobroPendiente('${limpiarJS(item.id)}', '${limpiarJS(item.persona)}', '${limpiarJS(item.concepto)}', ${saldo})">
+              <i class="fas fa-circle-check"></i> Cobrar
+            </button>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ==================== 3. INVENTARIO & VENTAS ====================
+function setFiltroStock(cat) {
+  filtroStockCat = cat;
+  document.querySelectorAll("#filtro-stock .seg-btn").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-cat") === cat);
+  });
+  renderInventario();
+}
+
+function renderInventario() {
+  const cont = document.getElementById("ul-stock");
+  if (!cont || !estadoDatos) return;
+
+  stockDisponible = estadoDatos.productosStock || [];
+  const selectVenta = document.getElementById("ven-producto");
+  if (selectVenta) {
+    selectVenta.innerHTML = '<option value="">Seleccioná un producto...</option>';
+    stockDisponible.forEach(prod => {
+      selectVenta.innerHTML += `<option value="${escaparHTML(prod.id)}">${escaparHTML(prod.nombre)} — ${fmt(prod.precio)}</option>`;
+    });
+  }
+
+  const q = (document.getElementById("buscar-stock")?.value || "").trim().toLowerCase();
+  const items = (estadoDatos.listaInventario || []).filter(item => {
+    if (filtroStockCat !== "Todos" && item.tipo !== filtroStockCat) return false;
+    if (q && !`${item.desc} ${item.tipo}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  let html = "";
+  if (items.length === 0) {
+    html += `<div class="empty-state">
+      <div class="empty-icon"><i class="fas fa-boxes-stacked"></i></div>
+      <h3>Sin productos para mostrar</h3>
+      <p>Probá cambiando el filtro o agregá un nuevo artículo.</p>
+    </div>`;
+  } else {
+    html += items.map(item => {
+      const margen = (parseFloat(item.precio) || 0) - (parseFloat(item.costo) || 0);
+      const stockBajo = item.minimo > 0 && item.stock <= item.minimo;
+      const badgeCls = stockBajo ? "badge-rose" : "badge-indigo";
+      const avCls = item.tipo === "Notebook" ? "av-indigo" : (item.tipo === "Repuesto" ? "av-amber" : "av-cyan");
+      const icono = item.tipo === "Notebook" ? "fa-laptop" : (item.tipo === "Repuesto" ? "fa-microchip" : "fa-plug");
+
+      return `
+        <div class="item-card">
+          <div class="item-card-row">
+            <div class="item-left">
+              <div class="avatar ${avCls}"><i class="fas ${icono}"></i></div>
+              <div class="item-info">
+                <div class="item-title">${escaparHTML(item.desc)}</div>
+                <div class="item-meta">
+                  <span class="badge-pill badge-neutral">${escaparHTML(item.tipo)}</span>
+                  <span class="monto-sensible">Costo: ${fmt(item.costo)}</span>
+                  <span class="text-emerald monto-sensible">Margen: +${fmt(margen)}</span>
+                </div>
+              </div>
+            </div>
+            <div class="item-right">
+              <div class="item-amount monto-sensible">${fmt(item.precio)}</div>
+              <span class="badge-pill ${badgeCls}">${item.stock} u.</span>
+            </div>
+          </div>
+          <div class="item-actions">
+            <button class="btn btn-soft btn-sm" onclick="abrirEditInv('${limpiarJS(item.id)}', '${limpiarJS(item.tipo)}', '${limpiarJS(item.desc)}', ${item.costo}, ${item.precio}, ${item.stock}, ${item.minimo})">
+              <i class="fas fa-pen"></i> Editar
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Historial de ventas desplegable
+  const ventasList = (estadoDatos.listaCaja || []).filter(m => m.categoria === "Ventas" && m.tipo === "Ingreso");
+  const totalVentas = ventasList.reduce((acc, v) => acc + (parseFloat(v.monto) || 0), 0);
+
+  html += `
+    <details class="accordion-card" style="margin-top:8px;">
+      <summary>
+        <span><i class="fas fa-cart-shopping text-emerald" style="margin-right:8px;"></i>Historial de Ventas (${ventasList.length})</span>
+        <span class="text-emerald monto-sensible tabular">${fmt(totalVentas)}</span>
+      </summary>
+      <div class="accordion-body">
+        ${ventasList.length > 0 ? ventasList.map(v => `
+          <div class="item-card" style="padding:11px 13px;">
+            <div class="item-card-row">
+              <div class="item-info">
+                <div class="item-title" style="font-size:0.88rem;">${escaparHTML(v.concepto)}</div>
+                <div class="item-meta"><span>${escaparHTML(v.fecha)}</span> · <span class="badge-pill badge-neutral">${escaparHTML(v.metodo)}</span></div>
+              </div>
+              <strong class="text-emerald monto-sensible tabular">+${fmt(v.monto)}</strong>
+            </div>
+          </div>
+        `).join("") : `<p class="text-muted" style="text-align:center; margin:6px 0; font-size:0.84rem;">No hay ventas registradas aún.</p>`}
+      </div>
+    </details>
+  `;
+
+  cont.innerHTML = html;
+}
+
+// ==================== 4. TALLER ====================
+function renderTaller() {
+  const cont = document.getElementById("ul-taller");
+  if (!cont || !estadoDatos) return;
+
+  const q = (document.getElementById("buscar-taller")?.value || "").trim().toLowerCase();
+  const items = (estadoDatos.listaTaller || []).filter(item => {
+    if (!q) return true;
+    return `${item.cliente} ${item.equipo} ${item.falla}`.toLowerCase().includes(q);
+  });
+
+  if (items.length === 0) {
+    cont.innerHTML = `<div class="empty-state">
+      <div class="empty-icon"><i class="fas fa-screwdriver-wrench"></i></div>
+      <h3>No hay equipos pendientes</h3>
+      <p>Todo entregado o sin coincidencias en la búsqueda.</p>
+    </div>`;
+    return;
+  }
+
+  cont.innerHTML = items.map(item => `
+    <div class="item-card">
+      <div class="item-card-row">
+        <div class="item-left">
+          <div class="avatar av-amber"><i class="fas fa-laptop-medical"></i></div>
+          <div class="item-info">
+            <div class="item-title">${escaparHTML(item.cliente)}</div>
+            <div class="item-meta"><strong>${escaparHTML(item.equipo)}</strong> · ${escaparHTML(item.falla)}</div>
+          </div>
+        </div>
+        <div class="item-right">
+          <div class="item-amount text-amber monto-sensible">${fmt(item.presupuesto)}</div>
+          <span class="badge-pill badge-amber">${escaparHTML(item.estado || "Pendiente")}</span>
+        </div>
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-soft btn-sm" onclick="abrirEditTaller('${limpiarJS(item.id)}', '${limpiarJS(item.cliente)}', '${limpiarJS(item.equipo)}', '${limpiarJS(item.falla)}', ${item.presupuesto})">
+          <i class="fas fa-pen"></i> Editar
+        </button>
+        <button class="btn btn-emerald btn-sm" onclick="abrirCobro('${limpiarJS(item.id)}', '${limpiarJS(item.cliente)}', '${limpiarJS(item.equipo)}', ${item.presupuesto})">
+          <i class="fas fa-circle-check"></i> Cobrar / Entregar
+        </button>
+      </div>
+    </div>
+  `).join("");
+}
+
+// ==================== 5. DEUDAS & OBLIGACIONES ====================
+function renderDeudas(datos) {
+  const cont = document.getElementById("ul-deudas");
+  if (!cont) return;
+
+  const pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
+  const hoy = new Date();
+  const claveMes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+
+  const lista = datos.listaDeudas || [];
+  let pendMes = 0, pagMes = 0;
+  lista.forEach(d => {
+    const pagado = d.pagadoEsteMes || pagosLocales[`${d.acreedor}_${claveMes}`];
+    if (pagado) pagMes += parseFloat(d.monto) || 0;
+    else pendMes += parseFloat(d.monto) || 0;
+  });
+
+  document.getElementById("deudas-pendiente-mes").innerText = fmt(pendMes);
+  document.getElementById("deudas-pagado-mes").innerText = fmt(pagMes);
+
+  if (lista.length === 0) {
+    cont.innerHTML = `<div class="empty-state">
+      <div class="empty-icon"><i class="fas fa-file-invoice-dollar"></i></div>
+      <h3>Sin obligaciones activas</h3>
+      <p>Registrá servicios, préstamos o tarjetas para controlar vencimientos.</p>
+    </div>`;
+    return;
+  }
+
+  cont.innerHTML = lista.map(item => {
+    const estaPagado = item.pagadoEsteMes || pagosLocales[`${item.acreedor}_${claveMes}`];
+    const vencido = !estaPagado && item.venceEn < 0;
+    const proximo = !estaPagado && item.venceEn <= 5;
+    const textoVenc = vencido ? "¡Vencido!" : (item.venceEn === 0 ? "Vence hoy" : `En ${item.venceEn} d.`);
+    const badge = estaPagado
+      ? `<span class="badge-pill badge-emerald"><i class="fas fa-check"></i> Al día</span>`
+      : `<span class="badge-pill ${vencido || proximo ? "badge-rose" : "badge-neutral"}">${textoVenc}</span>`;
+
+    const cAct = parseInt(item.cuotaActual, 10) || 0;
+    const cTot = parseInt(item.cuotasTotales, 10) || 0;
+    const pctCuota = cTot > 0 ? Math.min(100, (cAct / cTot) * 100) : 0;
+
+    return `
+      <div class="item-card">
+        <div class="item-card-row">
+          <div class="item-left">
+            <div class="avatar ${estaPagado ? "av-emerald" : "av-rose"}">
+              <i class="fas ${estaPagado ? "fa-check" : "fa-calendar-day"}"></i>
+            </div>
+            <div class="item-info">
+              <div class="item-title">${escaparHTML(item.acreedor)}</div>
+              <div class="item-meta">
+                ${badge}
+                <span>${escaparHTML(item.cuotaInfo)}</span>
+                <span>Día ${escaparHTML(item.diaVenc)}</span>
+              </div>
+            </div>
+          </div>
+          <div class="item-right">
+            <div class="item-amount monto-sensible">${fmt(item.monto)}</div>
+          </div>
+        </div>
+
+        ${cTot > 0 ? `
+          <div>
+            <div class="progress-meta">
+              <span>Progreso de cuotas</span>
+              <span>${cAct}/${cTot}</span>
+            </div>
+            <div class="bar-track" style="margin-top:0;">
+              <div class="bar-fill" style="width:${pctCuota.toFixed(1)}%; background:${estaPagado ? "var(--emerald)" : "var(--indigo)"};"></div>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="item-actions">
+          <button class="btn btn-soft btn-sm" onclick="abrirEditDeuda(${item.fila}, '${limpiarJS(item.acreedor)}', '${limpiarJS(item.montoTotal)}', '${limpiarJS(item.montoCuota)}', '${limpiarJS(item.cuotaActual)}', '${limpiarJS(item.cuotasTotales)}', '${limpiarJS(item.diaVenc)}')">
+            <i class="fas fa-pen"></i> Editar
+          </button>
+          ${estaPagado
+            ? `<button class="btn btn-soft btn-sm" disabled><i class="fas fa-check text-emerald"></i> Pagado</button>`
+            : `<button class="btn btn-primary btn-sm" onclick="abrirPagoDeuda(${item.fila}, '${limpiarJS(item.acreedor)}', ${item.monto})">Pagar cuota</button>`
+          }
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ==================== 6. CAJA ====================
+function poblarSelectorMesesCaja(listaCaja) {
+  const sel = document.getElementById("filtro-caja-mes");
+  if (!sel) return;
+  const valorPrev = sel.value;
+
+  const mesesSet = new Set();
+  const hoy = new Date();
+  mesesSet.add(`${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`);
+  listaCaja.forEach(m => {
+    const k = obtenerClaveMes(m.fecha);
+    if (k) mesesSet.add(k);
+  });
+
+  const ordenados = Array.from(mesesSet).sort().reverse();
+  sel.innerHTML = `<option value="TODOS">Todos los meses</option>` +
+    ordenados.map(k => {
+      const [a, m] = k.split("-");
+      return `<option value="${k}">${NOMBRES_MESES[parseInt(m, 10) - 1]} ${a}</option>`;
+    }).join("");
+
+  if (valorPrev && (valorPrev === "TODOS" || mesesSet.has(valorPrev))) {
+    sel.value = valorPrev;
+  } else {
+    sel.value = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+  }
+}
+
+function setFiltroCajaTipo(tipo) {
+  filtroCajaTipo = tipo;
+  document.querySelectorAll("#filtro-caja-tipo .seg-btn").forEach(b => {
+    b.classList.toggle("active", b.getAttribute("data-tipo") === tipo);
+  });
+  renderCaja();
+}
+
+function renderCaja() {
+  const cont = document.getElementById("ul-caja");
+  if (!cont || !estadoDatos) return;
+
+  const mesSel = document.getElementById("filtro-caja-mes")?.value || "TODOS";
+  const q = (document.getElementById("buscar-caja")?.value || "").trim().toLowerCase();
+
+  const filtrados = (estadoDatos.listaCaja || []).filter(m => {
+    if (mesSel !== "TODOS" && obtenerClaveMes(m.fecha) !== mesSel) return false;
+    if (filtroCajaTipo !== "Todos" && m.tipo !== filtroCajaTipo) return false;
+    if (q && !`${m.concepto} ${m.categoria} ${m.metodo}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const entradas = filtrados.filter(m => m.tipo === "Ingreso");
+  const salidas = filtrados.filter(m => m.tipo === "Egreso");
+  const sumIn = entradas.reduce((a, m) => a + (parseFloat(m.monto) || 0), 0);
+  const sumOut = salidas.reduce((a, m) => a + (parseFloat(m.monto) || 0), 0);
+
+  document.getElementById("caja-sum-in").innerText = fmt(sumIn);
+  document.getElementById("caja-sum-out").innerText = fmt(sumOut);
+  const elNeto = document.getElementById("caja-sum-neto");
+  elNeto.innerText = fmt(sumIn - sumOut);
+  elNeto.className = `monto-sensible ${(sumIn - sumOut) < 0 ? "text-rose" : "text-emerald"}`;
+
+  if (filtrados.length === 0) {
+    cont.innerHTML = `<div class="empty-state">
+      <div class="empty-icon"><i class="fas fa-wallet"></i></div>
+      <h3>Sin movimientos</h3>
+      <p>No hay registros para el filtro seleccionado.</p>
+    </div>`;
+    return;
+  }
+
+  let html = "";
+
+  // Salidas agrupadas
+  if (salidas.length > 0) {
+    const porCat = salidas.reduce((acc, mov) => {
+      if (!acc[mov.categoria]) acc[mov.categoria] = { total: 0, items: [] };
+      acc[mov.categoria].total += parseFloat(mov.monto) || 0;
+      acc[mov.categoria].items.push(mov);
+      return acc;
+    }, {});
+
+    html += `
+      <details class="accordion-card" open>
+        <summary>
+          <span class="text-rose"><i class="fas fa-arrow-trend-down" style="margin-right:8px;"></i>Salidas (${salidas.length})</span>
+          <span class="text-rose monto-sensible tabular">-${fmt(sumOut)}</span>
+        </summary>
+        <div class="accordion-body">
+          ${Object.keys(porCat).sort((a, b) => porCat[b].total - porCat[a].total).map(cat => `
+            <details class="cat-item">
+              <summary>
+                <div class="cat-top">
+                  <span><i class="fas fa-folder text-muted" style="margin-right:6px;"></i>${escaparHTML(cat)} (${porCat[cat].items.length})</span>
+                  <span class="text-rose monto-sensible tabular">${fmt(porCat[cat].total)}</span>
+                </div>
+              </summary>
+              <div class="cat-details">
+                ${porCat[cat].items.map(d => `
+                  <div class="cat-detail-row">
+                    <span>
+                      <strong style="color:var(--text);">${escaparHTML(d.concepto)}</strong><br>
+                      <small class="text-muted">${escaparHTML(d.fecha)} · ${escaparHTML(d.metodo)}</small>
+                    </span>
+                    <strong class="text-rose monto-sensible tabular">-${fmt(d.monto)}</strong>
+                  </div>
+                `).join("")}
+              </div>
+            </details>
+          `).join("")}
+        </div>
+      </details>
+    `;
+  }
+
+  // Entradas
+  if (entradas.length > 0) {
+    html += `
+      <details class="accordion-card" ${salidas.length === 0 ? "open" : ""}>
+        <summary>
+          <span class="text-emerald"><i class="fas fa-arrow-trend-up" style="margin-right:8px;"></i>Entradas (${entradas.length})</span>
+          <span class="text-emerald monto-sensible tabular">+${fmt(sumIn)}</span>
+        </summary>
+        <div class="accordion-body">
+          ${entradas.map(ing => `
+            <div class="item-card" style="padding:11px 13px;">
+              <div class="item-card-row">
+                <div class="item-info">
+                  <div class="item-title" style="font-size:0.88rem;">${escaparHTML(ing.concepto)}</div>
+                  <div class="item-meta">
+                    <span class="badge-pill badge-neutral">${escaparHTML(ing.categoria)}</span>
+                    <span>${escaparHTML(ing.fecha)}</span>
+                    <span>${escaparHTML(ing.metodo)}</span>
+                  </div>
+                </div>
+                <strong class="text-emerald monto-sensible tabular">+${fmt(ing.monto)}</strong>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    `;
+  }
+
+  cont.innerHTML = html;
+}
+
+// ==================== HELPERS DE MODALES ====================
+function autocompletarPrecio() {
+  const id = document.getElementById("ven-producto").value;
+  const prod = stockDisponible.find(p => p.id == id);
+  const cant = parseInt(document.getElementById("ven-cantidad").value, 10) || 1;
+  if (prod) document.getElementById("ven-total").value = prod.precio * cant;
+}
+
+function abrirCobro(id, cli, eq, pres) {
+  document.getElementById("cob-id").value = id;
+  document.getElementById("cob-info").value = `${cli} - ${eq}`;
+  document.getElementById("cob-monto").value = pres;
+  abrirModal("modal-cobro");
+}
+
+function abrirPagoDeuda(fila, acreedor, monto) {
+  document.getElementById("pag-fila").value = fila;
+  document.getElementById("pag-acreedor").value = acreedor;
+  document.getElementById("pag-monto").value = monto || "";
+  document.getElementById("pag-info").innerText = `Destino: ${acreedor}`;
+  abrirModal("modal-pago-confirmar");
+}
+
+function abrirEditInv(id, tipo, desc, costo, precio, stock, min) {
+  document.getElementById("ei-id").value = id;
+  document.getElementById("ei-tipo").value = tipo;
+  document.getElementById("ei-desc").value = desc;
+  document.getElementById("ei-costo").value = costo;
+  document.getElementById("ei-precio").value = precio;
+  document.getElementById("ei-stock").value = stock;
+  document.getElementById("ei-min").value = min;
+  abrirModal("modal-edit-inv");
+}
+
+function abrirEditTaller(id, cli, eq, falla, pres) {
+  document.getElementById("et-id").value = id;
+  document.getElementById("et-cliente").value = cli;
+  document.getElementById("et-equipo").value = eq;
+  document.getElementById("et-falla").value = falla;
+  document.getElementById("et-presupuesto").value = pres;
+  abrirModal("modal-edit-taller");
+}
+
+function abrirEditDeuda(fila, acre, total, cuota, act, tot, dia) {
+  document.getElementById("ed-fila").value = fila;
+  document.getElementById("ed-acreedor").value = acre;
+  document.getElementById("ed-total").value = total;
+  document.getElementById("ed-monto").value = cuota;
+  document.getElementById("ed-cuota-actual").value = act;
+  document.getElementById("ed-cuota-total").value = tot;
+  document.getElementById("ed-dia").value = dia;
+  abrirModal("modal-edit-deuda");
+}
+
+function abrirCobroPendiente(id, persona, concepto, saldo) {
+  document.getElementById("cp-id").value = id;
+  document.getElementById("cp-info").innerText = `${persona} · ${concepto} (Saldo: ${fmt(saldo)})`;
+  document.getElementById("cp-monto").value = saldo;
+  abrirModal("modal-cobrar-pendiente");
+}
+
+function abrirEditPorCobrar(id, persona, concepto, total, cobrado, fechaEst, nota) {
+  document.getElementById("epc-id").value = id;
+  document.getElementById("epc-persona").value = persona;
+  document.getElementById("epc-concepto").value = concepto;
+  document.getElementById("epc-total").value = total;
+  document.getElementById("epc-cobrado").value = cobrado;
+  document.getElementById("epc-fecha-est").value = fechaEst || "";
+  document.getElementById("epc-nota").value = nota || "";
+  abrirModal("modal-edit-cobrar");
+}
+
+// ==================== ENVÍOS AL BACKEND ====================
+function enviarVenta(e) {
+  e.preventDefault();
+  const sel = document.getElementById("ven-producto");
+  const prodNombre = sel.options[sel.selectedIndex].text.split(" — ")[0];
+  procesarEnvio({
+    accion: "venta",
+    idProducto: sel.value,
+    producto: prodNombre,
+    cantidad: document.getElementById("ven-cantidad").value,
+    total: document.getElementById("ven-total").value,
+    metodo: document.getElementById("ven-metodo").value
+  }, "modal-venta", "form-venta", "btn-ven");
+}
+
+function enviarCaja(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "caja",
+    tipo: document.getElementById("caja-tipo").value,
+    categoria: document.getElementById("caja-categoria").value,
+    concepto: document.getElementById("caja-concepto").value,
+    monto: document.getElementById("caja-monto").value,
+    metodo: document.getElementById("caja-metodo").value
+  }, "modal-caja", "form-caja", "btn-caja");
+}
+
+function enviarTaller(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "taller",
+    cliente: document.getElementById("tal-cliente").value,
+    equipo: document.getElementById("tal-equipo").value,
+    falla: document.getElementById("tal-falla").value,
+    presupuesto: document.getElementById("tal-presupuesto").value
+  }, "modal-taller", "form-taller", "btn-tal");
+}
+
+function enviarInventario(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "inventario",
+    tipo: document.getElementById("inv-tipo").value,
+    descripcion: document.getElementById("inv-desc").value,
+    costo: document.getElementById("inv-costo").value,
+    precio: document.getElementById("inv-precio").value,
+    stock: document.getElementById("inv-stock").value,
+    minimo: document.getElementById("inv-min").value,
+    registrarGasto: document.getElementById("inv-gasto").checked
+  }, "modal-inventario", "form-inventario", "btn-inv");
+}
+
+function enviarCobroTaller(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "cobrar_taller",
+    idOrden: document.getElementById("cob-id").value,
+    concepto: document.getElementById("cob-info").value,
+    montoCobrado: document.getElementById("cob-monto").value,
+    metodo: document.getElementById("cob-metodo").value
+  }, "modal-cobro", "form-cobro", "btn-cob");
+}
+
+function enviarEditInv(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "editar_inventario",
+    id: document.getElementById("ei-id").value,
+    tipo: document.getElementById("ei-tipo").value,
+    descripcion: document.getElementById("ei-desc").value,
+    costo: document.getElementById("ei-costo").value,
+    precio: document.getElementById("ei-precio").value,
+    stock: document.getElementById("ei-stock").value,
+    minimo: document.getElementById("ei-min").value
+  }, "modal-edit-inv", "form-edit-inv", "btn-ei");
+}
+
+function enviarEditTaller(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "editar_taller",
+    id: document.getElementById("et-id").value,
+    cliente: document.getElementById("et-cliente").value,
+    equipo: document.getElementById("et-equipo").value,
+    falla: document.getElementById("et-falla").value,
+    presupuesto: document.getElementById("et-presupuesto").value
+  }, "modal-edit-taller", "form-edit-taller", "btn-et");
+}
+
+function enviarEditDeuda(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "editar_deuda",
+    fila: document.getElementById("ed-fila").value,
+    acreedor: document.getElementById("ed-acreedor").value,
+    montoTotal: document.getElementById("ed-total").value || "",
+    montoCuota: document.getElementById("ed-monto").value || "",
+    cuotaActual: document.getElementById("ed-cuota-actual").value || "",
+    cuotasTotales: document.getElementById("ed-cuota-total").value || "",
+    diaVenc: document.getElementById("ed-dia").value
+  }, "modal-edit-deuda", "form-edit-deuda", "btn-ed");
+}
+
+function enviarDeuda(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "deuda",
+    categoria: document.getElementById("deu-categoria").value,
+    acreedor: document.getElementById("deu-acreedor").value,
+    montoTotal: document.getElementById("deu-monto-total").value,
+    cuotaActual: document.getElementById("deu-cuota-actual").value,
+    cuotasTotales: document.getElementById("deu-cuota-total").value,
+    montoCuota: document.getElementById("deu-monto-cuota").value,
+    diaVenc: document.getElementById("deu-dia").value
+  }, "modal-deuda", "form-deuda", "btn-deu");
+}
 
 function enviarPagoDeuda(e) {
   e.preventDefault();
-  let acreedor = document.getElementById('pag-acreedor').value;
-  procesarEnvio(
-    {accion: 'pagar_deuda', fila: document.getElementById('pag-fila').value, acreedor: acreedor, monto: document.getElementById('pag-monto').value, metodo: document.getElementById('pag-metodo').value},
-    'modal-pago-confirmar', 'form-pago-deuda', 'btn-pagar',
-    function() {
-      let pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
-      let fecha = new Date();
-      let mesActual = fecha.getFullYear() + "-" + (fecha.getMonth() + 1).toString().padStart(2, '0');
-      pagosLocales[acreedor + "_" + mesActual] = true;
-      localStorage.setItem("pagos_locales", JSON.stringify(pagosLocales));
-    }
-  );
+  const acreedor = document.getElementById("pag-acreedor").value;
+  procesarEnvio({
+    accion: "pagar_deuda",
+    fila: document.getElementById("pag-fila").value,
+    acreedor: acreedor,
+    monto: document.getElementById("pag-monto").value,
+    metodo: document.getElementById("pag-metodo").value
+  }, "modal-pago-confirmar", "form-pago-deuda", "btn-pagar", () => {
+    const pagosLocales = JSON.parse(localStorage.getItem("pagos_locales") || "{}");
+    const hoy = new Date();
+    const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}`;
+    pagosLocales[`${acreedor}_${mesActual}`] = true;
+    localStorage.setItem("pagos_locales", JSON.stringify(pagosLocales));
+  });
+}
+
+// --- NUEVOS: POR COBRAR ---
+function enviarPorCobrar(e) {
+  e.preventDefault();
+  const descontar = document.getElementById("pc-descontar-caja").checked;
+  procesarEnvio({
+    accion: "por_cobrar",
+    persona: document.getElementById("pc-persona").value,
+    concepto: document.getElementById("pc-concepto").value,
+    montoTotal: document.getElementById("pc-monto").value,
+    fechaEstimada: document.getElementById("pc-fecha-est").value,
+    nota: document.getElementById("pc-nota").value,
+    registrarGasto: descontar,
+    metodo: document.getElementById("pc-metodo").value
+  }, "modal-por-cobrar", "form-por-cobrar", "btn-pc", () => {
+    toggleMetodoPorCobrar();
+  });
+}
+
+function enviarCobroPendiente(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "cobrar_por_cobrar",
+    id: document.getElementById("cp-id").value,
+    montoCobrado: document.getElementById("cp-monto").value,
+    metodo: document.getElementById("cp-metodo").value
+  }, "modal-cobrar-pendiente", "form-cobrar-pendiente", "btn-cp");
+}
+
+function enviarEditPorCobrar(e) {
+  e.preventDefault();
+  procesarEnvio({
+    accion: "editar_por_cobrar",
+    id: document.getElementById("epc-id").value,
+    persona: document.getElementById("epc-persona").value,
+    concepto: document.getElementById("epc-concepto").value,
+    montoTotal: document.getElementById("epc-total").value,
+    montoCobrado: document.getElementById("epc-cobrado").value,
+    fechaEstimada: document.getElementById("epc-fecha-est").value,
+    nota: document.getElementById("epc-nota").value
+  }, "modal-edit-cobrar", "form-edit-cobrar", "btn-epc");
+}
+
+function eliminarPorCobrar() {
+  const id = document.getElementById("epc-id").value;
+  if (!id || !confirm("¿Seguro que querés eliminar este registro de Por Cobrar?")) return;
+  procesarEnvio({
+    accion: "eliminar_por_cobrar",
+    id: id
+  }, "modal-edit-cobrar", "form-edit-cobrar", "btn-del-pc");
 }
 
 function procesarEnvio(datos, idModal, idForm, idBtn, callbackExito = null) {
-  let btn = document.getElementById(idBtn); 
-  let textoOrig = btn.innerText; 
-  
-  // Agregamos SOLO la ruedita y forzamos la animación para que no se congele
-  btn.innerHTML = '<i class="fas fa-spinner fa-spin" style="animation: fa-spin 2s infinite linear;"></i>'; 
-  btn.disabled = true;
-  
-  fetch(URL_APPS_SCRIPT, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(datos) })
-  .then(r => r.json()).then(res => {
-    if (res.exito) {
-      cerrarModal(idModal); 
-      document.getElementById(idForm).reset(); 
-      mostrarToast("¡Guardado correctamente!");
-      if(callbackExito) callbackExito(); 
-      obtenerDatosSilencioso();
-    } else alert("Error: " + res.error);
-  }).catch(e => alert("Error de red.")).finally(() => { 
-    btn.innerText = textoOrig; 
-    btn.disabled = false; 
-  });
+  const btn = document.getElementById(idBtn);
+  const textoOrig = btn ? btn.innerHTML : "";
+  if (btn) {
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando...';
+    btn.disabled = true;
+  }
+
+  fetch(URL_APPS_SCRIPT, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(datos)
+  })
+    .then(r => r.json())
+    .then(res => {
+      if (res.exito) {
+        cerrarModal(idModal);
+        const f = document.getElementById(idForm);
+        if (f) f.reset();
+        mostrarToast("¡Guardado correctamente!");
+        if (callbackExito) callbackExito();
+        obtenerDatosAPI(false);
+      } else {
+        mostrarToast("Error: " + (res.error || "No se pudo guardar"), true);
+      }
+    })
+    .catch(() => {
+      mostrarToast("Error de red al guardar", true);
+    })
+    .finally(() => {
+      if (btn) {
+        btn.innerHTML = textoOrig;
+        btn.disabled = false;
+      }
+    });
 }

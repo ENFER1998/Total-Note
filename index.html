@@ -1,258 +1,861 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Total Note</title>
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <meta name="theme-color" content="#0f172a">
+  <title>Total Note — Finanzas & Taller</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=2.0">
 </head>
 <body>
 
-  <div id="menu-overlay" class="overlay" onclick="cerrarMenu()"></div>
+  <div class="app-shell">
+    <!-- SIDEBAR (Desktop fijo + Mobile deslizable) -->
+    <div id="menu-overlay" class="overlay" onclick="cerrarMenu()"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo"><i class="fas fa-bolt"></i></div>
+        <div class="brand-text">
+          <h2>Total Note</h2>
+          <span>v2.0 · Fernando Rodriguez</span>
+        </div>
+        <button onclick="cerrarMenu()" class="close-btn mobile-only" aria-label="Cerrar menú">&times;</button>
+      </div>
 
-  <nav id="sidebar" class="sidebar">
-    <div class="sidebar-header">
-      <h2>Total Note</h2>
-      <button onclick="cerrarMenu()" class="close-btn">&times;</button>
+      <nav class="sidebar-nav">
+        <span class="nav-group-label">Principal</span>
+        <a href="#" class="nav-link active" data-vista="vista-dashboard" onclick="cambiarVista('vista-dashboard'); return false;">
+          <i class="fas fa-house"></i><span>Inicio</span>
+        </a>
+        <a href="#" class="nav-link" data-vista="vista-cobrar" onclick="cambiarVista('vista-cobrar'); return false;">
+          <i class="fas fa-hand-holding-dollar"></i><span>Por Cobrar</span>
+          <span class="nav-badge" id="nav-badge-cobrar" style="display:none;">0</span>
+        </a>
+        <a href="#" class="nav-link" data-vista="vista-caja" onclick="cambiarVista('vista-caja'); return false;">
+          <i class="fas fa-wallet"></i><span>Caja</span>
+        </a>
+
+        <span class="nav-group-label">Operación</span>
+        <a href="#" class="nav-link" data-vista="vista-inventario" onclick="cambiarVista('vista-inventario'); return false;">
+          <i class="fas fa-boxes-stacked"></i><span>Inventario & Ventas</span>
+        </a>
+        <a href="#" class="nav-link" data-vista="vista-taller" onclick="cambiarVista('vista-taller'); return false;">
+          <i class="fas fa-screwdriver-wrench"></i><span>Taller</span>
+          <span class="nav-badge nav-badge-amber" id="nav-badge-taller" style="display:none;">0</span>
+        </a>
+        <a href="#" class="nav-link" data-vista="vista-deudas" onclick="cambiarVista('vista-deudas'); return false;">
+          <i class="fas fa-file-invoice-dollar"></i><span>Obligaciones</span>
+          <span class="nav-badge nav-badge-rose" id="nav-badge-deudas" style="display:none;">0</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" id="sync-status-side">
+          <span class="sync-dot"></span>
+          <span id="sync-text-side">Sincronizado</span>
+        </div>
+        <button class="theme-toggle-btn" onclick="toggleTheme()">
+          <i class="fas fa-moon" id="theme-icon-side"></i>
+          <span id="theme-label-side">Modo oscuro</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <div class="app-main">
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" onclick="toggleMenu()" aria-label="Abrir menú">
+            <i class="fas fa-bars"></i>
+          </button>
+          <div class="topbar-title-wrap">
+            <h1 id="topbar-title">Inicio</h1>
+            <p class="topbar-sub">
+              <span class="sync-dot" id="sync-dot-top"></span>
+              <span id="topbar-date">Total Note</span>
+            </p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" onclick="recargarManual()" id="btn-refresh" title="Sincronizar ahora" aria-label="Sincronizar ahora">
+            <i class="fas fa-rotate"></i>
+          </button>
+          <button class="icon-btn" onclick="toggleTheme()" title="Cambiar tema" aria-label="Cambiar tema">
+            <i class="fas fa-moon" id="theme-icon-top"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- LOADER -->
+      <div id="loader" class="loader-wrap">
+        <div class="spinner"></div>
+        <p>Sincronizando Total Note...</p>
+      </div>
+
+      <!-- ERROR OFFLINE -->
+      <div id="empty-offline" class="empty-state" style="display:none; margin: 40px 20px;">
+        <div class="empty-icon"><i class="fas fa-wifi"></i></div>
+        <h3>Sin conexión por ahora</h3>
+        <p>No se pudieron obtener datos de Google Sheets y todavía no hay caché local.</p>
+        <button class="btn btn-primary" onclick="recargarManual()"><i class="fas fa-rotate"></i> Reintentar</button>
+      </div>
+
+      <!-- VISTAS -->
+      <main id="main-content" class="content" style="display:none;">
+
+        <!-- ==================== 1. DASHBOARD ==================== -->
+        <section id="vista-dashboard" class="vista activa">
+          <!-- HERO BALANCE -->
+          <div class="hero-card">
+            <div class="hero-top">
+              <div>
+                <span class="hero-label">Balance del mes</span>
+                <div class="hero-month-row">
+                  <button class="month-nav-btn" onclick="cambiarMesDashboard(-1)" aria-label="Mes anterior"><i class="fas fa-chevron-left"></i></button>
+                  <span id="dash-mes-label" class="hero-month-pill">Diciembre 2026</span>
+                  <button class="month-nav-btn" onclick="cambiarMesDashboard(1)" aria-label="Mes siguiente"><i class="fas fa-chevron-right"></i></button>
+                </div>
+              </div>
+              <button class="hero-eye-btn" onclick="togglePrivacidad()" aria-label="Ocultar o mostrar montos">
+                <i class="fas fa-eye" id="icon-privacidad"></i>
+              </button>
+            </div>
+
+            <div class="hero-amount monto-sensible" id="val-neto">Gs. 0</div>
+
+            <div class="hero-pills">
+              <div class="hero-pill pill-in">
+                <span class="pill-icon"><i class="fas fa-arrow-trend-up"></i></span>
+                <div>
+                  <small>Ingresos</small>
+                  <strong class="monto-sensible" id="val-ingresos">Gs. 0</strong>
+                </div>
+              </div>
+              <div class="hero-pill pill-out">
+                <span class="pill-icon"><i class="fas fa-arrow-trend-down"></i></span>
+                <div>
+                  <small>Egresos</small>
+                  <strong class="monto-sensible" id="val-egresos">Gs. 0</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-footer">
+              <span><i class="fas fa-vault"></i> Caja fuerte total</span>
+              <strong class="monto-sensible" id="val-saldo">Gs. 0</strong>
+            </div>
+          </div>
+
+          <!-- ACCIONES RÁPIDAS -->
+          <div class="quick-actions">
+            <button class="qa-btn" onclick="abrirCajaConTipo('Egreso')">
+              <span class="qa-icon qa-rose"><i class="fas fa-minus"></i></span>
+              <span>Gasto</span>
+            </button>
+            <button class="qa-btn" onclick="abrirCajaConTipo('Ingreso')">
+              <span class="qa-icon qa-emerald"><i class="fas fa-plus"></i></span>
+              <span>Ingreso</span>
+            </button>
+            <button class="qa-btn" onclick="abrirModal('modal-por-cobrar')">
+              <span class="qa-icon qa-cyan"><i class="fas fa-hand-holding-dollar"></i></span>
+              <span>Por Cobrar</span>
+            </button>
+            <button class="qa-btn" onclick="abrirModal('modal-venta')">
+              <span class="qa-icon qa-indigo"><i class="fas fa-cart-shopping"></i></span>
+              <span>Venta</span>
+            </button>
+          </div>
+
+          <!-- GRID KPI (4 tarjetas) -->
+          <div class="kpi-grid">
+            <div class="kpi-card" onclick="cambiarVista('vista-cobrar')">
+              <div class="kpi-head">
+                <span class="kpi-icon icon-cyan"><i class="fas fa-hand-holding-dollar"></i></span>
+                <span class="kpi-count" id="kpi-cobrar-count">0 act.</span>
+              </div>
+              <span class="kpi-label">Por Cobrar</span>
+              <p class="kpi-value monto-sensible" id="val-por-cobrar">Gs. 0</p>
+            </div>
+
+            <div class="kpi-card" onclick="cambiarVista('vista-inventario')">
+              <div class="kpi-head">
+                <span class="kpi-icon icon-indigo"><i class="fas fa-boxes-stacked"></i></span>
+                <span class="kpi-count" id="kpi-stock-count">0 ítem</span>
+              </div>
+              <span class="kpi-label">Capital Stock</span>
+              <p class="kpi-value monto-sensible" id="val-capital">Gs. 0</p>
+            </div>
+
+            <div class="kpi-card" onclick="cambiarVista('vista-taller')">
+              <div class="kpi-head">
+                <span class="kpi-icon icon-amber"><i class="fas fa-screwdriver-wrench"></i></span>
+                <span class="kpi-count" id="kpi-taller-count">0 eq.</span>
+              </div>
+              <span class="kpi-label">Taller</span>
+              <p class="kpi-value monto-sensible" id="val-taller">Gs. 0</p>
+            </div>
+
+            <div class="kpi-card" onclick="cambiarVista('vista-deudas')">
+              <div class="kpi-head">
+                <span class="kpi-icon icon-rose"><i class="fas fa-file-invoice-dollar"></i></span>
+                <span class="kpi-count" id="kpi-deudas-count">0 pend.</span>
+              </div>
+              <span class="kpi-label">Obligaciones</span>
+              <p class="kpi-value monto-sensible" id="val-deudas-pend">Gs. 0</p>
+            </div>
+          </div>
+
+          <!-- GRÁFICO Y DESGLOSE DE GASTOS -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <div>
+                <h3 id="titulo-gastos-mes">Gastos del mes</h3>
+                <p class="panel-sub">Distribución por categoría</p>
+              </div>
+              <strong class="text-rose monto-sensible" id="total-gastos-panel">Gs. 0</strong>
+            </div>
+            <div id="grafico-gastos" class="spending-wrap"></div>
+          </div>
+
+          <!-- ALERTAS INTELIGENTES -->
+          <div class="panel-card alert-card">
+            <button class="alert-toggle" onclick="toggleAlertas()">
+              <div class="alert-toggle-left">
+                <span id="badge-alertas" class="badge-pill badge-rose">0</span>
+                <div>
+                  <h3>Alertas y recordatorios</h3>
+                  <p class="panel-sub">Stock bajo, vencimientos y cobros</p>
+                </div>
+              </div>
+              <i class="fas fa-chevron-down chevron-icon" id="icono-alertas"></i>
+            </button>
+            <div id="contenedor-alertas" class="alert-body abierto">
+              <ul id="lista-alertas" class="clean-list"></ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 2. POR COBRAR (NUEVO) ==================== -->
+        <section id="vista-cobrar" class="vista">
+          <div class="section-top">
+            <div>
+              <h2>Por Cobrar</h2>
+              <p class="section-sub">Gastos adelantados, préstamos y pagos pendientes</p>
+            </div>
+            <button class="btn btn-cyan" onclick="abrirModal('modal-por-cobrar')">
+              <i class="fas fa-plus"></i> Nuevo
+            </button>
+          </div>
+
+          <div class="summary-strip strip-cyan">
+            <div class="strip-item">
+              <small>Pendiente total</small>
+              <strong class="monto-sensible" id="cobrar-total-pendiente">Gs. 0</strong>
+            </div>
+            <div class="strip-divider"></div>
+            <div class="strip-item">
+              <small>Activos</small>
+              <strong id="cobrar-cant-activos">0</strong>
+            </div>
+            <div class="strip-divider"></div>
+            <div class="strip-item">
+              <small>Recuperado</small>
+              <strong class="text-emerald monto-sensible" id="cobrar-total-recuperado">Gs. 0</strong>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-box">
+              <i class="fas fa-magnifying-glass"></i>
+              <input type="text" id="buscar-cobrar" placeholder="Buscar persona o concepto..." oninput="renderPorCobrar()">
+            </div>
+            <div class="segmented" id="filtro-cobrar">
+              <button class="seg-btn active" data-filtro="pendientes" onclick="setFiltroCobrar('pendientes')">Pendientes</button>
+              <button class="seg-btn" data-filtro="cobrados" onclick="setFiltroCobrar('cobrados')">Cobrados</button>
+              <button class="seg-btn" data-filtro="todos" onclick="setFiltroCobrar('todos')">Todos</button>
+            </div>
+          </div>
+
+          <div id="lista-por-cobrar" class="cards-stack"></div>
+        </section>
+
+        <!-- ==================== 3. INVENTARIO & VENTAS ==================== -->
+        <section id="vista-inventario" class="vista">
+          <div class="section-top">
+            <div>
+              <h2>Inventario & Ventas</h2>
+              <p class="section-sub">Control de stock, margen y ventas</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-emerald" onclick="abrirModal('modal-venta')"><i class="fas fa-cart-shopping"></i> Vender</button>
+              <button class="btn btn-primary" onclick="abrirModal('modal-inventario')"><i class="fas fa-plus"></i> Nuevo</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-box">
+              <i class="fas fa-magnifying-glass"></i>
+              <input type="text" id="buscar-stock" placeholder="Buscar producto..." oninput="renderInventario()">
+            </div>
+            <div class="segmented" id="filtro-stock">
+              <button class="seg-btn active" data-cat="Todos" onclick="setFiltroStock('Todos')">Todos</button>
+              <button class="seg-btn" data-cat="Notebook" onclick="setFiltroStock('Notebook')">Notebooks</button>
+              <button class="seg-btn" data-cat="Repuesto" onclick="setFiltroStock('Repuesto')">Repuestos</button>
+              <button class="seg-btn" data-cat="Accesorio" onclick="setFiltroStock('Accesorio')">Accesorios</button>
+            </div>
+          </div>
+
+          <div id="ul-stock" class="cards-stack"></div>
+        </section>
+
+        <!-- ==================== 4. TALLER ==================== -->
+        <section id="vista-taller" class="vista">
+          <div class="section-top">
+            <div>
+              <h2>Taller</h2>
+              <p class="section-sub">Equipos en reparación y por entregar</p>
+            </div>
+            <button class="btn btn-amber" onclick="abrirModal('modal-taller')"><i class="fas fa-plus"></i> Ingresar</button>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-box">
+              <i class="fas fa-magnifying-glass"></i>
+              <input type="text" id="buscar-taller" placeholder="Buscar cliente, equipo o falla..." oninput="renderTaller()">
+            </div>
+          </div>
+
+          <div id="ul-taller" class="cards-stack"></div>
+        </section>
+
+        <!-- ==================== 5. DEUDAS & OBLIGACIONES ==================== -->
+        <section id="vista-deudas" class="vista">
+          <div class="section-top">
+            <div>
+              <h2>Obligaciones</h2>
+              <p class="section-sub">Servicios, préstamos y tarjetas mensuales</p>
+            </div>
+            <button class="btn btn-rose" onclick="abrirModal('modal-deuda')"><i class="fas fa-plus"></i> Registrar</button>
+          </div>
+
+          <div class="summary-strip strip-rose">
+            <div class="strip-item">
+              <small>Pendiente este mes</small>
+              <strong class="monto-sensible" id="deudas-pendiente-mes">Gs. 0</strong>
+            </div>
+            <div class="strip-divider"></div>
+            <div class="strip-item">
+              <small>Pagado este mes</small>
+              <strong class="text-emerald monto-sensible" id="deudas-pagado-mes">Gs. 0</strong>
+            </div>
+          </div>
+
+          <div id="ul-deudas" class="cards-stack"></div>
+        </section>
+
+        <!-- ==================== 6. MOVIMIENTOS DE CAJA ==================== -->
+        <section id="vista-caja" class="vista">
+          <div class="section-top">
+            <div>
+              <h2>Movimientos de Caja</h2>
+              <p class="section-sub">Entradas y salidas detalladas</p>
+            </div>
+            <button class="btn btn-primary" onclick="abrirModal('modal-caja')"><i class="fas fa-plus"></i> Registrar</button>
+          </div>
+
+          <div class="toolbar">
+            <div class="toolbar-row">
+              <div class="search-box">
+                <i class="fas fa-magnifying-glass"></i>
+                <input type="text" id="buscar-caja" placeholder="Buscar concepto o categoría..." oninput="renderCaja()">
+              </div>
+              <select id="filtro-caja-mes" class="month-select" onchange="renderCaja()"></select>
+            </div>
+            <div class="segmented" id="filtro-caja-tipo">
+              <button class="seg-btn active" data-tipo="Todos" onclick="setFiltroCajaTipo('Todos')">Todos</button>
+              <button class="seg-btn" data-tipo="Ingreso" onclick="setFiltroCajaTipo('Ingreso')">Ingresos</button>
+              <button class="seg-btn" data-tipo="Egreso" onclick="setFiltroCajaTipo('Egreso')">Salidas</button>
+            </div>
+          </div>
+
+          <div id="caja-resumen-strip" class="summary-strip">
+            <div class="strip-item">
+              <small>Entradas</small>
+              <strong class="text-emerald monto-sensible" id="caja-sum-in">Gs. 0</strong>
+            </div>
+            <div class="strip-divider"></div>
+            <div class="strip-item">
+              <small>Salidas</small>
+              <strong class="text-rose monto-sensible" id="caja-sum-out">Gs. 0</strong>
+            </div>
+            <div class="strip-divider"></div>
+            <div class="strip-item">
+              <small>Neto</small>
+              <strong class="monto-sensible" id="caja-sum-neto">Gs. 0</strong>
+            </div>
+          </div>
+
+          <div id="ul-caja" class="cards-stack"></div>
+        </section>
+
+      </main>
     </div>
-    <a href="#" onclick="cambiarVista('vista-dashboard')"><i class="fas fa-home"></i> Inicio / Dashboard</a>
-    <a href="#" onclick="cambiarVista('vista-inventario')"><i class="fas fa-boxes"></i> Inventario & Ventas</a>
-    <a href="#" onclick="cambiarVista('vista-taller')"><i class="fas fa-tools"></i> Taller</a>
-    <a href="#" onclick="cambiarVista('vista-deudas')"><i class="fas fa-file-invoice-dollar"></i> Deudas & Servicios</a>
-    <a href="#" onclick="cambiarVista('vista-caja')"><i class="fas fa-cash-register"></i> Movimientos de Caja</a>
+  </div>
+
+  <!-- BOTTOM NAV (Mobile / Tablet) -->
+  <nav class="bottom-nav">
+    <button class="bn-item active" data-vista="vista-dashboard" onclick="cambiarVista('vista-dashboard')">
+      <i class="fas fa-house"></i><span>Inicio</span>
+    </button>
+    <button class="bn-item" data-vista="vista-cobrar" onclick="cambiarVista('vista-cobrar')">
+      <i class="fas fa-hand-holding-dollar"></i><span>Cobrar</span>
+    </button>
+    <button class="bn-item" data-vista="vista-inventario" onclick="cambiarVista('vista-inventario')">
+      <i class="fas fa-boxes-stacked"></i><span>Stock</span>
+    </button>
+    <button class="bn-item" data-vista="vista-taller" onclick="cambiarVista('vista-taller')">
+      <i class="fas fa-screwdriver-wrench"></i><span>Taller</span>
+    </button>
+    <button class="bn-item" data-vista="vista-deudas" onclick="cambiarVista('vista-deudas')">
+      <i class="fas fa-file-invoice-dollar"></i><span>Deudas</span>
+    </button>
+    <button class="bn-item" data-vista="vista-caja" onclick="cambiarVista('vista-caja')">
+      <i class="fas fa-wallet"></i><span>Caja</span>
+    </button>
   </nav>
 
-  <header>
-    <button class="menu-btn" onclick="toggleMenu()"><i class="fas fa-bars"></i></button>
-    <div>
-      <h1><i class="fas fa-laptop-code"></i> Total Note</h1>
-      <p style="font-size: 0.75rem; margin-top: 3px; color: #94a3b8;">Desarrollado por Fernando Rodriguez</p>
-    </div>
-  </header>
+  <!-- ================= MODALES ================= -->
 
-  <div id="loader"><div class="spinner"></div><p>Sincronizando sistema...</p></div>
-
-  <main id="main-content" style="display: none;">
-    
-    <section id="vista-dashboard" class="vista activa">
-      <div class="balance-card">
-        <h3>Balance del Mes</h3>
-        <h2 id="val-neto">Gs. 0</h2>
-        <div class="balance-detalles">
-          <div class="ingreso"><i class="fas fa-arrow-up"></i> <span id="val-ingresos">0</span></div>
-          <div class="egreso"><i class="fas fa-arrow-down"></i> <span id="val-egresos">0</span></div>
-        </div>
-        <p style="margin-top:15px; font-size:0.9rem; color:#94a3b8;">Saldo en Caja Fuerte: <strong id="val-saldo" style="color:white;">Gs. 0</strong></p>
+  <!-- NUEVO: POR COBRAR -->
+  <div id="modal-por-cobrar" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-hand-holding-dollar text-cyan"></i> Nueva cuenta por cobrar</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-por-cobrar')">&times;</button>
       </div>
+      <form id="form-por-cobrar" onsubmit="enviarPorCobrar(event)">
+        <label class="form-label">¿Quién te debe?</label>
+        <input type="text" id="pc-persona" placeholder="Ej. Yanina, Juan, Cliente..." required>
 
-      <div class="dashboard-grid">
-        <div class="card" onclick="cambiarVista('vista-inventario')" style="cursor:pointer;">
-          <div class="card-icon icon-blue"><i class="fas fa-boxes"></i></div>
-          <div class="card-info"><h3>Capital Stock</h3><p id="val-capital">-</p></div>
-        </div>
-        <div class="card" onclick="cambiarVista('vista-taller')" style="cursor:pointer;">
-          <div class="card-icon icon-orange"><i class="fas fa-tools"></i></div>
-          <div class="card-info"><h3>Taller (Cobrar)</h3><p id="val-taller">-</p></div>
-        </div>
-      </div>
+        <label class="form-label">Concepto</label>
+        <input type="text" id="pc-concepto" placeholder="Ej. Celular, Compra compartida, Repuesto..." required>
 
-      <div class="card" style="margin-bottom: 20px;">
-        <h3 style="margin-top:0; color:var(--primary); font-size:1.1rem;"><i class="fas fa-chart-pie"></i> Gastos del Mes</h3>
-        <div id="grafico-gastos" style="margin-top: 15px;"></div>
-      </div>
-
-      <div class="alertas-section">
-        <div class="alertas-header" onclick="toggleAlertas()">
-          <div style="display:flex; align-items:center; gap:12px;">
-            <span id="badge-alertas" class="badge-notificacion">0</span>
-            <h3>Alertas y Vencimientos</h3>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Monto total (Gs.)</label>
+            <input type="number" id="pc-monto" min="1" placeholder="500000" required>
           </div>
-          <i class="fas fa-chevron-down" id="icono-alertas" style="transition:0.3s; color:#94a3b8;"></i>
+          <div>
+            <label class="form-label">Fecha estimada (opcional)</label>
+            <input type="date" id="pc-fecha-est">
+          </div>
         </div>
-        <div id="contenedor-alertas" class="alertas-contenido">
-          <ul id="lista-alertas" class="lista-visualizacion" style="box-shadow:none; border-radius:0;"></ul>
+
+        <label class="form-label">Nota adicional (opcional)</label>
+        <input type="text" id="pc-nota" placeholder="Ej. Me paga en 2 cuotas o a fin de mes">
+
+        <label class="check-card">
+          <input type="checkbox" id="pc-descontar-caja" onchange="toggleMetodoPorCobrar()">
+          <div>
+            <strong>Descontar de Caja ahora</strong>
+            <small>Marcá si esta plata ya salió de tu bolsillo/caja al comprar o prestar.</small>
+          </div>
+        </label>
+
+        <div id="pc-metodo-wrap" style="display:none;">
+          <label class="form-label">¿De dónde salió la plata?</label>
+          <select id="pc-metodo">
+            <option value="Efectivo">Efectivo</option>
+            <option value="Transferencia">Transferencia</option>
+          </select>
         </div>
-      </div>
-    </section>
 
-    <section id="vista-inventario" class="vista">
-      <div class="vista-header">
-        <h2><i class="fas fa-boxes"></i> Inventario</h2>
-        <button class="btn-accion-rapida btn-verde" onclick="abrirModal('modal-venta')"><i class="fas fa-shopping-cart"></i> Vender</button>
-      </div>
-      <button class="btn-submit" onclick="abrirModal('modal-inventario')" style="margin-bottom: 20px;"><i class="fas fa-plus"></i> Agregar Nuevo Artículo</button>
-      <ul id="ul-stock" class="lista-visualizacion"></ul>
-    </section>
-
-    <section id="vista-taller" class="vista">
-      <div class="vista-header">
-        <h2><i class="fas fa-tools"></i> Taller</h2>
-      </div>
-      <button class="btn-submit" onclick="abrirModal('modal-taller')" style="margin-bottom: 20px; background:var(--warning); color:white;"><i class="fas fa-plus"></i> Ingresar Equipo</button>
-      <ul id="ul-taller" class="lista-visualizacion"></ul>
-    </section>
-
-    <section id="vista-deudas" class="vista">
-      <div class="vista-header">
-        <h2><i class="fas fa-file-invoice-dollar"></i> Obligaciones</h2>
-      </div>
-      <button class="btn-submit" onclick="abrirModal('modal-deuda')" style="margin-bottom: 20px; background:var(--danger);"><i class="fas fa-plus"></i> Registrar Préstamo/Servicio</button>
-      <ul id="ul-deudas" class="lista-visualizacion"></ul>
-    </section>
-
-    <section id="vista-caja" class="vista">
-      <div class="vista-header">
-        <h2><i class="fas fa-cash-register"></i> Historial de Caja</h2>
-      </div>
-      <button class="btn-submit" onclick="abrirModal('modal-caja')" style="margin-bottom: 20px; background:var(--accent);"><i class="fas fa-plus"></i> Registrar Movimiento</button>
-      <ul id="ul-caja" class="lista-visualizacion"></ul>
-    </section>
-
-  </main>
-
-  <!-- ================= MODALES DE FORMULARIOS ================= -->
-  
-  <div id="modal-venta" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-venta')">&times;</span><h2><i class="fas fa-shopping-cart"></i> Registrar Venta</h2>
-      <form id="form-venta" onsubmit="enviarVenta(event)">
-        <label class="form-label">Producto a Vender</label>
-        <select id="ven-producto" required onchange="autocompletarPrecio()"><option value="">Cargando...</option></select>
-        <div class="grid-1-2"><div><label class="form-label">Cant.</label><input type="number" id="ven-cantidad" required value="1"></div><div><label class="form-label">Precio Final</label><input type="number" id="ven-total" required></div></div>
-        <label class="form-label">Método</label>
-        <select id="ven-metodo" required><option value="Efectivo">Efectivo</option><option value="Transferencia">Transferencia</option></select>
-        <button type="submit" class="btn-submit" id="btn-ven">Confirmar Venta</button>
+        <button type="submit" class="btn btn-cyan btn-block" id="btn-pc">Guardar Por Cobrar</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-inventario" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-inventario')">&times;</span><h2><i class="fas fa-box-open"></i> Nuevo Artículo</h2>
-      <form id="form-inventario" onsubmit="enviarInventario(event)">
-        <label class="form-label">Categoría</label><select id="inv-tipo" required><option value="Notebook">Notebook</option><option value="Repuesto">Repuesto</option><option value="Accesorio">Accesorio</option></select>
-        <label class="form-label">Descripción</label><input type="text" id="inv-desc" required>
-        <label class="form-label">Costo (Gs.)</label><input type="number" id="inv-costo" required>
-        <label class="form-label">Precio de Venta (Gs.)</label><input type="number" id="inv-precio" required>
-        <div class="grid-1-1"><div><label class="form-label">Cantidad</label><input type="number" id="inv-stock" required></div><div><label class="form-label">Aviso Mín.</label><input type="number" id="inv-min" required value="0"></div></div>
-        <label style="font-size: 0.85rem; font-weight:bold; margin-top:10px; display:flex; align-items:center; gap:8px;"><input type="checkbox" id="inv-gasto" style="width:auto;"> Restar costo de la Caja</label>
-        <button type="submit" class="btn-submit" id="btn-inv">Agregar al Stock</button>
-      </form>
-  </div></div>
+  <!-- NUEVO: REGISTRAR COBRO (TOTAL O PARCIAL) -->
+  <div id="modal-cobrar-pendiente" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-circle-check text-emerald"></i> Registrar cobro</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-cobrar-pendiente')">&times;</button>
+      </div>
+      <form id="form-cobrar-pendiente" onsubmit="enviarCobroPendiente(event)">
+        <input type="hidden" id="cp-id">
+        <div class="info-banner" id="cp-info"></div>
 
-  <div id="modal-taller" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-taller')">&times;</span><h2><i class="fas fa-wrench"></i> Ingreso a Taller</h2>
-      <form id="form-taller" onsubmit="enviarTaller(event)">
-        <label class="form-label">Cliente</label><input type="text" id="tal-cliente" required>
-        <label class="form-label">Equipo</label><input type="text" id="tal-equipo" required>
-        <label class="form-label">Falla Reportada</label><input type="text" id="tal-falla" required>
-        <label class="form-label">Presupuesto (Gs.)</label><input type="number" id="tal-presupuesto" required>
-        <button type="submit" class="btn-submit" id="btn-tal">Ingresar Equipo</button>
-      </form>
-  </div></div>
+        <label class="form-label">Monto recibido ahora (Gs.)</label>
+        <input type="number" id="cp-monto" min="1" required>
+        <small class="form-hint">Podés ingresar un monto menor para registrar un pago parcial.</small>
 
-  <div id="modal-caja" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-caja')">&times;</span><h2><i class="fas fa-cash-register"></i> Movimiento de Caja</h2>
-      <form id="form-caja" onsubmit="enviarCaja(event)">
-        <label class="form-label">Tipo de Operación</label>
-        <select id="caja-tipo" required onchange="cambiarCatCaja()">
-          <option value="Egreso">🔴 GASTO / SALIDA</option>
-          <option value="Ingreso">🟢 INGRESO / CAPITAL</option>
+        <label class="form-label">¿Cómo te pagaron?</label>
+        <select id="cp-metodo" required>
+          <option value="Efectivo">Efectivo</option>
+          <option value="Transferencia">Transferencia</option>
         </select>
-        
+
+        <button type="submit" class="btn btn-emerald btn-block" id="btn-cp">Confirmar Cobro e Ingresar a Caja</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- NUEVO: EDITAR POR COBRAR -->
+  <div id="modal-edit-cobrar" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-pen"></i> Editar Por Cobrar</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-edit-cobrar')">&times;</button>
+      </div>
+      <form id="form-edit-cobrar" onsubmit="enviarEditPorCobrar(event)">
+        <input type="hidden" id="epc-id">
+        <label class="form-label">Persona</label>
+        <input type="text" id="epc-persona" required>
+        <label class="form-label">Concepto</label>
+        <input type="text" id="epc-concepto" required>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Monto Total (Gs.)</label>
+            <input type="number" id="epc-total" min="0" required>
+          </div>
+          <div>
+            <label class="form-label">Ya Cobrado (Gs.)</label>
+            <input type="number" id="epc-cobrado" min="0" required>
+          </div>
+        </div>
+        <label class="form-label">Fecha estimada (opcional)</label>
+        <input type="date" id="epc-fecha-est">
+        <label class="form-label">Nota (opcional)</label>
+        <input type="text" id="epc-nota">
+
+        <button type="submit" class="btn btn-primary btn-block" id="btn-epc">Guardar Cambios</button>
+        <button type="button" class="btn btn-ghost-rose btn-block" id="btn-del-pc" onclick="eliminarPorCobrar()">
+          <i class="fas fa-trash"></i> Eliminar registro
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- VENTA -->
+  <div id="modal-venta" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-cart-shopping text-emerald"></i> Registrar Venta</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-venta')">&times;</button>
+      </div>
+      <form id="form-venta" onsubmit="enviarVenta(event)">
+        <label class="form-label">Producto a vender</label>
+        <select id="ven-producto" required onchange="autocompletarPrecio()"><option value="">Cargando...</option></select>
+        <div class="grid-1-2">
+          <div>
+            <label class="form-label">Cant.</label>
+            <input type="number" id="ven-cantidad" required value="1" min="1" oninput="autocompletarPrecio()">
+          </div>
+          <div>
+            <label class="form-label">Precio final (Gs.)</label>
+            <input type="number" id="ven-total" required>
+          </div>
+        </div>
+        <label class="form-label">Método</label>
+        <select id="ven-metodo" required>
+          <option value="Efectivo">Efectivo</option>
+          <option value="Transferencia">Transferencia</option>
+        </select>
+        <button type="submit" class="btn btn-emerald btn-block" id="btn-ven">Confirmar Venta</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- INVENTARIO -->
+  <div id="modal-inventario" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-box-open text-indigo"></i> Nuevo Artículo</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-inventario')">&times;</button>
+      </div>
+      <form id="form-inventario" onsubmit="enviarInventario(event)">
+        <label class="form-label">Categoría</label>
+        <select id="inv-tipo" required>
+          <option value="Notebook">Notebook</option>
+          <option value="Repuesto">Repuesto</option>
+          <option value="Accesorio">Accesorio</option>
+        </select>
+        <label class="form-label">Descripción</label>
+        <input type="text" id="inv-desc" required>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Costo (Gs.)</label>
+            <input type="number" id="inv-costo" required>
+          </div>
+          <div>
+            <label class="form-label">Venta (Gs.)</label>
+            <input type="number" id="inv-precio" required>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Cantidad</label>
+            <input type="number" id="inv-stock" required>
+          </div>
+          <div>
+            <label class="form-label">Aviso Mín.</label>
+            <input type="number" id="inv-min" required value="0">
+          </div>
+        </div>
+        <label class="check-card">
+          <input type="checkbox" id="inv-gasto">
+          <div>
+            <strong>Restar costo de la Caja</strong>
+            <small>Registra automáticamente el egreso por compra de mercadería.</small>
+          </div>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-inv">Agregar al Stock</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- TALLER -->
+  <div id="modal-taller" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-screwdriver-wrench text-amber"></i> Ingreso a Taller</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-taller')">&times;</button>
+      </div>
+      <form id="form-taller" onsubmit="enviarTaller(event)">
+        <label class="form-label">Cliente</label>
+        <input type="text" id="tal-cliente" required>
+        <label class="form-label">Equipo</label>
+        <input type="text" id="tal-equipo" required>
+        <label class="form-label">Falla reportada</label>
+        <input type="text" id="tal-falla" required>
+        <label class="form-label">Presupuesto (Gs.)</label>
+        <input type="number" id="tal-presupuesto" required>
+        <button type="submit" class="btn btn-amber btn-block" id="btn-tal">Ingresar Equipo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- CAJA -->
+  <div id="modal-caja" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-wallet text-indigo"></i> Movimiento de Caja</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-caja')">&times;</button>
+      </div>
+      <form id="form-caja" onsubmit="enviarCaja(event)">
+        <label class="form-label">Tipo de operación</label>
+        <select id="caja-tipo" required onchange="cambiarCatCaja()">
+          <option value="Egreso">Gasto / Salida</option>
+          <option value="Ingreso">Ingreso / Capital</option>
+        </select>
+
         <label class="form-label">Categoría</label>
         <input type="text" id="caja-categoria" placeholder="Ej. Alimentación, Capital..." required list="lista-categorias">
         <datalist id="lista-categorias">
           <option value="Alimentación">
           <option value="Transporte">
-          <option value="Ajuste Capital">
+          <option value="Servicios">
           <option value="Herramientas">
+          <option value="Personal">
+          <option value="Ajuste Capital">
         </datalist>
 
         <label class="form-label">Concepto</label>
-        <input type="text" id="caja-concepto" placeholder="Ej. Almuerzo, Capital de Inicio..." required>
-        <label class="form-label">Monto (Gs.)</label>
-        <input type="number" id="caja-monto" required>
-        <label class="form-label">Método</label>
-        <select id="caja-metodo" required><option value="Efectivo">Efectivo</option><option value="Transferencia">Transferencia</option></select>
-        <button type="submit" class="btn-submit" id="btn-caja">Guardar Movimiento</button>
-      </form>
-  </div></div>
-
-  <div id="modal-deuda" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-deuda')">&times;</span><h2><i class="fas fa-file-invoice-dollar"></i> Nueva Obligación</h2>
-      <form id="form-deuda" onsubmit="enviarDeuda(event)">
-        <label class="form-label">Categoría</label><select id="deu-categoria" required><option value="Servicio">Servicio (Luz/Internet)</option><option value="Préstamo">Préstamo</option><option value="Tarjeta">Tarjeta de Crédito</option></select>
-        <label class="form-label">Acreedor (Ej. ANDE, Itaú)</label><input type="text" id="deu-acreedor" required>
-        <div style="display:flex; flex-direction:column; gap:8px; padding: 10px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; margin-top:5px;">
-           <label class="form-label" style="color:#3b82f6;">Si es préstamo o tarjeta (Opcional):</label>
-           <label class="form-label" style="margin-top:0;">Deuda Total a Pagar</label><input type="number" id="deu-monto-total">
-           <div class="grid-1-1"><div><label class="form-label">Cuota N°</label><input type="number" id="deu-cuota-actual"></div><div><label class="form-label">De cuantas?</label><input type="number" id="deu-cuota-total"></div></div>
+        <input type="text" id="caja-concepto" placeholder="Ej. Almuerzo, Capital de inicio..." required>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Monto (Gs.)</label>
+            <input type="number" id="caja-monto" required>
+          </div>
+          <div>
+            <label class="form-label">Método</label>
+            <select id="caja-metodo" required>
+              <option value="Efectivo">Efectivo</option>
+              <option value="Transferencia">Transferencia</option>
+            </select>
+          </div>
         </div>
-        <label class="form-label">Monto Mensual (Vacío si varía)</label><input type="number" id="deu-monto-cuota">
-        <label class="form-label">Día de vencimiento (1 al 31)</label><input type="number" id="deu-dia" min="1" max="31" required>
-        <button type="submit" class="btn-submit" id="btn-deu">Guardar Registro</button>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-caja">Guardar Movimiento</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-cobro" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-cobro')">&times;</span><h2><i class="fas fa-hand-holding-usd"></i> Entregar Equipo</h2>
+  <!-- DEUDA -->
+  <div id="modal-deuda" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-file-invoice-dollar text-rose"></i> Nueva Obligación</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-deuda')">&times;</button>
+      </div>
+      <form id="form-deuda" onsubmit="enviarDeuda(event)">
+        <label class="form-label">Categoría</label>
+        <select id="deu-categoria" required>
+          <option value="Servicio">Servicio (Luz/Internet)</option>
+          <option value="Préstamo">Préstamo</option>
+          <option value="Tarjeta">Tarjeta de Crédito</option>
+        </select>
+        <label class="form-label">Acreedor (Ej. ANDE, Itaú)</label>
+        <input type="text" id="deu-acreedor" required>
+        <div class="subtle-box">
+          <span class="subtle-box-title">Si es préstamo o tarjeta (Opcional)</span>
+          <label class="form-label">Deuda total a pagar (Gs.)</label>
+          <input type="number" id="deu-monto-total">
+          <div class="grid-2">
+            <div><label class="form-label">Cuota N°</label><input type="number" id="deu-cuota-actual"></div>
+            <div><label class="form-label">¿De cuántas?</label><input type="number" id="deu-cuota-total"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label class="form-label">Monto mensual</label>
+            <input type="number" id="deu-monto-cuota" placeholder="Vacío si varía">
+          </div>
+          <div>
+            <label class="form-label">Día venc. (1-31)</label>
+            <input type="number" id="deu-dia" min="1" max="31" required>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-rose btn-block" id="btn-deu">Guardar Obligación</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- COBRO TALLER -->
+  <div id="modal-cobro" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-circle-check text-emerald"></i> Entregar Equipo</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-cobro')">&times;</button>
+      </div>
       <form id="form-cobro" onsubmit="enviarCobroTaller(event)">
         <input type="hidden" id="cob-id">
-        <input type="text" id="cob-info" readonly style="background:#e2e8f0; color:#64748b; font-weight:bold; border:none; margin-top:10px;">
-        <label class="form-label">Precio Final Cobrado</label><input type="number" id="cob-monto" required>
-        <label class="form-label">Método</label><select id="cob-metodo" required><option value="Efectivo">Efectivo</option><option value="Transferencia">Transferencia</option></select>
-        <button type="submit" class="btn-submit" id="btn-cob">Confirmar Entrega</button>
+        <label class="form-label">Equipo / Cliente</label>
+        <input type="text" id="cob-info" readonly class="readonly-input">
+        <label class="form-label">Precio final cobrado (Gs.)</label>
+        <input type="number" id="cob-monto" required>
+        <label class="form-label">Método</label>
+        <select id="cob-metodo" required>
+          <option value="Efectivo">Efectivo</option>
+          <option value="Transferencia">Transferencia</option>
+        </select>
+        <button type="submit" class="btn btn-emerald btn-block" id="btn-cob">Confirmar Entrega</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-pago-confirmar" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-pago-confirmar')">&times;</span><h2><i class="fas fa-money-check-alt"></i> Pagar Cuota</h2>
+  <!-- PAGAR DEUDA -->
+  <div id="modal-pago-confirmar" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-money-check-dollar text-indigo"></i> Pagar Cuota</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-pago-confirmar')">&times;</button>
+      </div>
       <form id="form-pago-deuda" onsubmit="enviarPagoDeuda(event)">
-        <input type="hidden" id="pag-fila"><input type="hidden" id="pag-acreedor">
-        <p id="pag-info" style="font-weight:bold; color:var(--primary); margin-bottom: 5px; background: #f1f5f9; padding: 10px; border-radius: 8px;"></p>
-        <label class="form-label">Monto (Modifica si hay intereses)</label><input type="number" id="pag-monto" required>
-        <label class="form-label">Pagado con:</label><select id="pag-metodo" required><option value="Efectivo">Efectivo (Caja)</option><option value="Transferencia">Banco / Transferencia</option></select>
-        <button type="submit" class="btn-submit" id="btn-pagar" style="background:var(--accent);">Efectuar Pago</button>
+        <input type="hidden" id="pag-fila">
+        <input type="hidden" id="pag-acreedor">
+        <div class="info-banner" id="pag-info"></div>
+        <label class="form-label">Monto (modificá si varía o hay intereses)</label>
+        <input type="number" id="pag-monto" required>
+        <label class="form-label">Pagado con</label>
+        <select id="pag-metodo" required>
+          <option value="Efectivo">Efectivo (Caja)</option>
+          <option value="Transferencia">Banco / Transferencia</option>
+        </select>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-pagar">Efectuar Pago</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-edit-inv" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-edit-inv')">&times;</span><h2><i class="fas fa-pen"></i> Editar Artículo</h2>
+  <!-- EDITAR INVENTARIO -->
+  <div id="modal-edit-inv" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-pen"></i> Editar Artículo</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-edit-inv')">&times;</button>
+      </div>
       <form id="form-edit-inv" onsubmit="enviarEditInv(event)">
         <input type="hidden" id="ei-id">
-        <label class="form-label">Tipo</label><select id="ei-tipo" required><option value="Notebook">Notebook</option><option value="Repuesto">Repuesto</option><option value="Accesorio">Accesorio</option></select>
-        <label class="form-label">Descripción</label><input type="text" id="ei-desc" required>
-        <label class="form-label">Costo (Gs.)</label><input type="number" id="ei-costo" required>
-        <label class="form-label">Precio (Gs.)</label><input type="number" id="ei-precio" required>
-        <div class="grid-1-1"><div><label class="form-label">Stock</label><input type="number" id="ei-stock" required></div><div><label class="form-label">Aviso Mín.</label><input type="number" id="ei-min" required value="0"></div></div>
-        <button type="submit" class="btn-submit" id="btn-ei">Guardar Cambios</button>
+        <label class="form-label">Tipo</label>
+        <select id="ei-tipo" required>
+          <option value="Notebook">Notebook</option>
+          <option value="Repuesto">Repuesto</option>
+          <option value="Accesorio">Accesorio</option>
+        </select>
+        <label class="form-label">Descripción</label>
+        <input type="text" id="ei-desc" required>
+        <div class="grid-2">
+          <div><label class="form-label">Costo (Gs.)</label><input type="number" id="ei-costo" required></div>
+          <div><label class="form-label">Precio (Gs.)</label><input type="number" id="ei-precio" required></div>
+        </div>
+        <div class="grid-2">
+          <div><label class="form-label">Stock</label><input type="number" id="ei-stock" required></div>
+          <div><label class="form-label">Aviso Mín.</label><input type="number" id="ei-min" required value="0"></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-ei">Guardar Cambios</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-edit-taller" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-edit-taller')">&times;</span><h2><i class="fas fa-pen"></i> Editar Equipo</h2>
+  <!-- EDITAR TALLER -->
+  <div id="modal-edit-taller" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-pen"></i> Editar Equipo</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-edit-taller')">&times;</button>
+      </div>
       <form id="form-edit-taller" onsubmit="enviarEditTaller(event)">
         <input type="hidden" id="et-id">
-        <label class="form-label">Cliente</label><input type="text" id="et-cliente" required>
-        <label class="form-label">Equipo</label><input type="text" id="et-equipo" required>
-        <label class="form-label">Falla</label><input type="text" id="et-falla" required>
-        <label class="form-label">Presupuesto (Gs.)</label><input type="number" id="et-presupuesto" required>
-        <button type="submit" class="btn-submit" id="btn-et">Guardar Cambios</button>
+        <label class="form-label">Cliente</label>
+        <input type="text" id="et-cliente" required>
+        <label class="form-label">Equipo</label>
+        <input type="text" id="et-equipo" required>
+        <label class="form-label">Falla</label>
+        <input type="text" id="et-falla" required>
+        <label class="form-label">Presupuesto (Gs.)</label>
+        <input type="number" id="et-presupuesto" required>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-et">Guardar Cambios</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <div id="modal-edit-deuda" class="modal"><div class="modal-content"><span class="close" onclick="cerrarModal('modal-edit-deuda')">&times;</span><h2><i class="fas fa-pen"></i> Editar Obligación</h2>
+  <!-- EDITAR DEUDA -->
+  <div id="modal-edit-deuda" class="modal">
+    <div class="modal-content">
+      <div class="modal-head">
+        <h2><i class="fas fa-pen"></i> Editar Obligación</h2>
+        <button class="modal-close" onclick="cerrarModal('modal-edit-deuda')">&times;</button>
+      </div>
       <form id="form-edit-deuda" onsubmit="enviarEditDeuda(event)">
         <input type="hidden" id="ed-fila">
-        <label class="form-label">Acreedor</label><input type="text" id="ed-acreedor" required>
-        <label class="form-label">Deuda Total</label><input type="number" id="ed-total">
-        <div class="grid-1-1"><div><label class="form-label">Cuota Actual</label><input type="number" id="ed-cuota-actual"></div><div><label class="form-label">Totales</label><input type="number" id="ed-cuota-total"></div></div>
-        <label class="form-label">Monto Mensual</label><input type="number" id="ed-monto">
-        <label class="form-label">Día Vencimiento</label><input type="number" id="ed-dia" min="1" max="31" required>
-        <button type="submit" class="btn-submit" id="btn-ed">Guardar Cambios</button>
+        <label class="form-label">Acreedor</label>
+        <input type="text" id="ed-acreedor" required>
+        <label class="form-label">Deuda total</label>
+        <input type="number" id="ed-total">
+        <div class="grid-2">
+          <div><label class="form-label">Cuota actual</label><input type="number" id="ed-cuota-actual"></div>
+          <div><label class="form-label">Totales</label><input type="number" id="ed-cuota-total"></div>
+        </div>
+        <div class="grid-2">
+          <div><label class="form-label">Monto mensual</label><input type="number" id="ed-monto"></div>
+          <div><label class="form-label">Día venc.</label><input type="number" id="ed-dia" min="1" max="31" required></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-ed">Guardar Cambios</button>
       </form>
-  </div></div>
+    </div>
+  </div>
 
-  <!-- Notificación Rápida -->
-  <div id="toast-notificacion" class="toast">¡Guardado con éxito!</div>
+  <!-- TOAST -->
+  <div id="toast-notificacion" class="toast">
+    <i class="fas fa-circle-check" id="toast-icon"></i>
+    <span id="toast-text">¡Guardado con éxito!</span>
+  </div>
 
-  <!-- BUSTER DE CACHÉ PARA EVITAR ERRORES -->
-  <script src="app.js?v=4"></script>
-  <script>
-    function cambiarCatCaja() {
-      let tipo = document.getElementById('caja-tipo').value;
-      if (tipo === "Ingreso") document.getElementById('caja-categoria').value = "Ajuste Capital";
-    }
-  </script>
+  <script src="app.js?v=2.0"></script>
 </body>
 </html>
