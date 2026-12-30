@@ -1,10 +1,10 @@
 // Service Worker de Total Note v2.5
-const CACHE_NAME = "total-note-v2-5";
+const CACHE_NAME = "total-note-v2-6";
 const ASSETS_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=2.5",
-  "./app.js?v=2.5",
+  "./style.css?v=2.6",
+  "./app.js?v=2.6",
   "./manifest.json",
   "./icons/logo-mark.png",
   "./icons/icon-192.png",

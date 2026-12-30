@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.5 — Lógica Frontend
+// TOTAL NOTE v2.6 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
@@ -11,7 +11,7 @@ const NOMBRES_MESES = [
 ];
 
 const TITULOS_VISTA = {
-  "vista-dashboard": "Inicio",
+  "vista-dashboard": "Total Note",
   "vista-cobrar": "Por Cobrar",
   "vista-inventario": "Inventario & Ventas",
   "vista-taller": "Taller",
@@ -23,14 +23,10 @@ const PALETA_GRAFICO = [
   "#7ba5a4", "#1f2734", "#f43f5e", "#f59e0b", "#10b981", "#4f7d7c", "#0ea5e9", "#94a3b8"
 ];
 
-const monedaPYG = new Intl.NumberFormat("es-PY", {
-  style: "currency",
-  currency: "PYG",
-  maximumFractionDigits: 0
-});
-
 function fmt(valor) {
-  return monedaPYG.format(Math.round(parseFloat(valor) || 0));
+  const n = Math.round(parseFloat(valor) || 0);
+  const abs = Math.abs(n).toLocaleString("es-PY");
+  return n < 0 ? `-Gs. ${abs}` : `Gs. ${abs}`;
 }
 
 function escaparHTML(str) {
@@ -119,7 +115,7 @@ function actualizarSubtituloFecha() {
   const hoy = new Date();
   const el = document.getElementById("topbar-date");
   if (el) {
-    el.innerText = `${hoy.getDate()} de ${NOMBRES_MESES[hoy.getMonth()]} · Total Note`;
+    el.innerText = `${hoy.getDate()} de ${NOMBRES_MESES[hoy.getMonth()]} de ${hoy.getFullYear()}`;
   }
 }
 
