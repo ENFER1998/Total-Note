@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.7 — Lógica Frontend
+// TOTAL NOTE v2.8 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
@@ -219,7 +219,7 @@ function procesarFotoInput(input, prefijo) {
   reader.onload = (ev) => {
     const img = new Image();
     img.onload = () => {
-      const maxSide = 260;
+      const maxSide = 1000;
       let w = img.width;
       let h = img.height;
       if (w > h && w > maxSide) {
@@ -236,18 +236,13 @@ function procesarFotoInput(input, prefijo) {
       const ctx = canvas.getContext("2d");
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, w, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, w, h);
 
-      let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
-      if (dataUrl.length > 42000) dataUrl = canvas.toDataURL("image/jpeg", 0.55);
-      if (dataUrl.length > 42000) dataUrl = canvas.toDataURL("image/jpeg", 0.42);
-      if (dataUrl.length > 47000) {
-        mostrarToast("La foto sigue siendo muy pesada, probá otra", true);
-        limpiarFoto(prefijo);
-        return;
-      }
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.86);
       setPreviewFoto(prefijo, dataUrl);
-      mostrarToast("Miniatura lista");
+      mostrarToast("Foto HD lista");
     };
     img.onerror = () => mostrarToast("No se pudo leer la imagen", true);
     img.src = ev.target.result;
@@ -258,9 +253,57 @@ function procesarFotoInput(input, prefijo) {
 function abrirFotoGrande(id) {
   if (!estadoDatos || !estadoDatos.listaInventario) return;
   const item = estadoDatos.listaInventario.find(p => String(p.id) === String(id));
-  if (!item || !item.miniatura) return;
-  document.getElementById("foto-modal-title").innerText = item.desc || "Foto del artículo";
-  document.getElementById("foto-modal-img").src = item.miniatura;
+  if (!item) return;
+
+  const costo = parseFloat(item.costo) || 0;
+  const precio = parseFloat(item.precio) || 0;
+  const margen = precio - costo;
+  const stockBajo = item.minimo > 0 && item.stock <= item.minimo;
+
+  document.getElementById("foto-modal-title").innerText = item.tipo || "Detalle del artículo";
+  document.getElementById("foto-modal-name").innerText = item.desc || "Sin descripción";
+  document.getElementById("foto-modal-precio").innerText = fmt(precio);
+  document.getElementById("foto-modal-costo").innerText = fmt(costo);
+  document.getElementById("foto-modal-margen").innerText = (margen >= 0 ? "+" : "") + fmt(margen);
+
+  const imgEl = document.getElementById("foto-modal-img");
+  const frame = imgEl.parentElement;
+  if (item.miniatura) {
+    imgEl.src = item.miniatura;
+    frame.style.display = "flex";
+  } else {
+    imgEl.src = "";
+    frame.style.display = "none";
+  }
+
+  document.getElementById("foto-modal-badges").innerHTML = `
+    <span class="badge-pill badge-neutral">${escaparHTML(item.tipo || "Artículo")}</span>
+    <span class="badge-pill ${stockBajo ? "badge-rose" : "badge-emerald"}">Stock: ${item.stock} u.</span>
+    ${item.minimo > 0 ? `<span class="badge-pill badge-neutral">Mín.: ${item.minimo} u.</span>` : ""}
+  `;
+
+  const btnEdit = document.getElementById("foto-btn-editar");
+  if (btnEdit) {
+    btnEdit.onclick = () => {
+      cerrarModal("modal-foto");
+      abrirEditInvById(item.id);
+    };
+  }
+
+  const btnVender = document.getElementById("foto-btn-vender");
+  if (btnVender) {
+    btnVender.disabled = (parseInt(item.stock, 10) || 0) <= 0;
+    btnVender.onclick = () => {
+      cerrarModal("modal-foto");
+      const sel = document.getElementById("ven-producto");
+      if (sel) {
+        sel.value = item.id;
+        autocompletarPrecio();
+      }
+      abrirModal("modal-venta");
+    };
+  }
+
   abrirModal("modal-foto");
 }
 

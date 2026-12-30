@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.3 — Backend Google Apps Script
+// TOTAL NOTE v2.8 — Backend (Fotos HD en Drive) Google Apps Script
 // Compatible con todas las hojas existentes + nuevo módulo "Por_Cobrar"
 // =========================================================================
 
@@ -8,6 +8,37 @@ const ZONA_HORARIA = "America/Asuncion";
 /**
  * Obtiene o crea la hoja "Por_Cobrar" con sus encabezados si no existe.
  */
+/**
+ * Guarda una imagen base64 en alta calidad dentro de Google Drive (carpeta TotalNote_Fotos)
+ * y devuelve una URL directa nítida para mostrar en la app sin límite de celda de Sheets.
+ */
+function guardarFotoEnDrive(miniaturaData, nombreBase) {
+  let raw = String(miniaturaData || "").trim();
+  if (!raw) return "";
+  // Si ya es una URL (ej. editó sin cambiar la foto), la conservamos intacta
+  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+
+  if (raw.startsWith("data:image/")) {
+    let match = raw.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!match) return "";
+    let mimeType = match[1];
+    let ext = mimeType.includes("png") ? "png" : (mimeType.includes("webp") ? "webp" : "jpg");
+    let bytes = Utilities.base64Decode(match[2]);
+    let limpio = String(nombreBase || "articulo").replace(/[^a-zA-Z0-9_-]/g, "_").substring(0, 40);
+    let fileName = `TN_${limpio}_${new Date().getTime()}.${ext}`;
+    let blob = Utilities.newBlob(bytes, mimeType, fileName);
+
+    let folders = DriveApp.getFoldersByName("TotalNote_Fotos");
+    let folder = folders.hasNext() ? folders.next() : DriveApp.createFolder("TotalNote_Fotos");
+    let file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+    return `https://drive.google.com/thumbnail?id=${file.getId()}&sz=w1000`;
+  }
+
+  return "";
+}
+
 function obtenerHojaPorCobrar(ss) {
   let hoja = ss.getSheetByName("Por_Cobrar");
   if (!hoja) {
@@ -486,10 +517,7 @@ function doPost(e) {
       }
       let costo = parseFloat(p.costo) || 0;
       let stock = parseInt(p.stock, 10) || 0;
-      let miniatura = p.miniatura ? String(p.miniatura).trim() : "";
-      if (miniatura.length > 48000) {
-        throw new Error("La miniatura es demasiado pesada. Probá con otra imagen.");
-      }
+      let miniatura = p.miniatura ? guardarFotoEnDrive(p.miniatura, p.descripcion) : "";
       hojaInv.appendRow([
         "PROD-" + idUnico, p.tipo, p.descripcion, costo, parseFloat(p.precio) || 0, stock, parseInt(p.minimo, 10) || 0, miniatura
       ]);
@@ -514,10 +542,7 @@ function doPost(e) {
           hoja.getRange(i + 1, 6).setValue(parseInt(p.stock, 10) || 0);
           hoja.getRange(i + 1, 7).setValue(parseInt(p.minimo, 10) || 0);
           if (p.miniatura !== undefined) {
-            let miniatura = p.miniatura ? String(p.miniatura).trim() : "";
-            if (miniatura.length > 48000) {
-              throw new Error("La miniatura es demasiado pesada. Probá con otra imagen.");
-            }
+            let miniatura = p.miniatura ? guardarFotoEnDrive(p.miniatura, p.descripcion) : "";
             hoja.getRange(i + 1, 8).setValue(miniatura);
           }
           break;
