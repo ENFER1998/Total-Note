@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2.1">
+  <link rel="stylesheet" href="style.css?v=2.3">
 </head>
 <body>
 
@@ -21,7 +21,7 @@
         <div class="brand-logo"><i class="fas fa-bolt"></i></div>
         <div class="brand-text">
           <h2>Total Note</h2>
-          <span>v2.1 · Fernando Rodriguez</span>
+          <span>v2.3 · Fernando Rodriguez</span>
         </div>
         <button onclick="cerrarMenu()" class="close-btn mobile-only" aria-label="Cerrar menú">&times;</button>
       </div>
@@ -245,7 +245,7 @@
           <div class="section-top">
             <div>
               <h2>Por Cobrar</h2>
-              <p class="section-sub">Gastos adelantados, préstamos y pagos pendientes</p>
+              <p class="section-sub">Ventas, repuestos y reparaciones pendientes de cobro</p>
             </div>
             <button class="btn btn-cyan" onclick="abrirModal('modal-por-cobrar')">
               <i class="fas fa-plus"></i> Nuevo
@@ -272,7 +272,7 @@
           <div class="toolbar">
             <div class="search-box">
               <i class="fas fa-magnifying-glass"></i>
-              <input type="text" id="buscar-cobrar" placeholder="Buscar persona o concepto..." oninput="renderPorCobrar()">
+              <input type="text" id="buscar-cobrar" placeholder="Buscar cliente, artículo o reparación..." oninput="renderPorCobrar()">
             </div>
             <div class="segmented" id="filtro-cobrar">
               <button class="seg-btn active" data-filtro="pendientes" onclick="setFiltroCobrar('pendientes')">Pendientes</button>
@@ -443,11 +443,19 @@
         <button class="modal-close" onclick="cerrarModal('modal-por-cobrar')">&times;</button>
       </div>
       <form id="form-por-cobrar" onsubmit="enviarPorCobrar(event)">
-        <label class="form-label">¿Quién te debe?</label>
-        <input type="text" id="pc-persona" placeholder="Ej. Yanina, Juan, Cliente..." required>
+        <label class="form-label">Nombre del cliente</label>
+        <input type="text" id="pc-persona" placeholder="Ej. Carlos Benítez, María López..." required>
 
-        <label class="form-label">Concepto</label>
-        <input type="text" id="pc-concepto" placeholder="Ej. Celular, Compra compartida, Repuesto..." required>
+        <label class="form-label">Origen / motivo</label>
+        <select id="pc-origen" required>
+          <option value="Venta de artículo">Venta de artículo</option>
+          <option value="Repuesto">Compra de repuesto</option>
+          <option value="Reparación / Taller">Reparación / Taller</option>
+          <option value="Otro">Otro / Gasto adelantado</option>
+        </select>
+
+        <label class="form-label">Concepto / detalle</label>
+        <input type="text" id="pc-concepto" placeholder="Ej. Notebook HP, Batería Dell, Cambio de pantalla..." required>
 
         <div class="grid-2">
           <div>
@@ -519,8 +527,15 @@
       </div>
       <form id="form-edit-cobrar" onsubmit="enviarEditPorCobrar(event)">
         <input type="hidden" id="epc-id">
-        <label class="form-label">Persona</label>
+        <label class="form-label">Nombre del cliente</label>
         <input type="text" id="epc-persona" required>
+        <label class="form-label">Origen / motivo</label>
+        <select id="epc-origen" required>
+          <option value="Venta de artículo">Venta de artículo</option>
+          <option value="Repuesto">Compra de repuesto</option>
+          <option value="Reparación / Taller">Reparación / Taller</option>
+          <option value="Otro">Otro / Gasto adelantado</option>
+        </select>
         <label class="form-label">Concepto</label>
         <input type="text" id="epc-concepto" required>
         <div class="grid-2">
@@ -573,7 +588,31 @@
             <input type="number" id="ven-total" required>
           </div>
         </div>
-        <label class="form-label">Método</label>
+        <label class="form-label">Condición de pago</label>
+        <select id="ven-estado-pago" required onchange="togglePorCobrarVenta()">
+          <option value="contado">Pagado al contado</option>
+          <option value="por_cobrar">Queda por cobrar (a crédito / seña)</option>
+        </select>
+
+        <div id="ven-pc-wrap" class="subtle-box" style="display:none;">
+          <span class="subtle-box-title" style="color:var(--cyan);">Se registra en Por Cobrar</span>
+          <label class="form-label">Nombre del cliente</label>
+          <input type="text" id="ven-cliente" placeholder="Ej. Carlos Benítez...">
+          <div class="grid-2">
+            <div>
+              <label class="form-label">Seña / entrega (Gs.)</label>
+              <input type="number" id="ven-pago-inicial" value="0" min="0">
+            </div>
+            <div>
+              <label class="form-label">Fecha est. cobro</label>
+              <input type="date" id="ven-fecha-est">
+            </div>
+          </div>
+          <label class="form-label">Nota (opcional)</label>
+          <input type="text" id="ven-nota" placeholder="Ej. Saldo a fin de mes">
+        </div>
+
+        <label class="form-label" id="ven-metodo-label">Método de pago</label>
         <select id="ven-metodo" required>
           <option value="Efectivo">Efectivo</option>
           <option value="Transferencia">Transferencia</option>
@@ -771,11 +810,36 @@
       </div>
       <form id="form-cobro" onsubmit="enviarCobroTaller(event)">
         <input type="hidden" id="cob-id">
+        <input type="hidden" id="cob-cliente">
+        <input type="hidden" id="cob-equipo">
         <label class="form-label">Equipo / Cliente</label>
         <input type="text" id="cob-info" readonly class="readonly-input">
-        <label class="form-label">Precio final cobrado (Gs.)</label>
+        <label class="form-label">Precio final (Gs.)</label>
         <input type="number" id="cob-monto" required>
-        <label class="form-label">Método</label>
+
+        <label class="form-label">Condición de pago al retiro</label>
+        <select id="cob-estado-pago" required onchange="togglePorCobrarTaller()">
+          <option value="contado">Pagado al retirar</option>
+          <option value="por_cobrar">Queda por cobrar (a crédito / seña)</option>
+        </select>
+
+        <div id="cob-pc-wrap" class="subtle-box" style="display:none;">
+          <span class="subtle-box-title" style="color:var(--cyan);">Se registra en Por Cobrar con el cliente del taller</span>
+          <div class="grid-2">
+            <div>
+              <label class="form-label">Seña / entrega (Gs.)</label>
+              <input type="number" id="cob-pago-inicial" value="0" min="0">
+            </div>
+            <div>
+              <label class="form-label">Fecha est. cobro</label>
+              <input type="date" id="cob-fecha-est">
+            </div>
+          </div>
+          <label class="form-label">Nota (opcional)</label>
+          <input type="text" id="cob-nota" placeholder="Ej. Retira y paga el 5">
+        </div>
+
+        <label class="form-label" id="cob-metodo-label">Método de pago</label>
         <select id="cob-metodo" required>
           <option value="Efectivo">Efectivo</option>
           <option value="Transferencia">Transferencia</option>
@@ -920,6 +984,6 @@
     <span id="toast-text">¡Guardado con éxito!</span>
   </div>
 
-  <script src="app.js?v=2.1"></script>
+  <script src="app.js?v=2.3"></script>
 </body>
 </html>

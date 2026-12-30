@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.1 — Lógica Frontend
+// TOTAL NOTE v2.3 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
@@ -272,6 +272,26 @@ function toggleMetodoPorCobrar() {
   const chk = document.getElementById("pc-descontar-caja");
   const wrap = document.getElementById("pc-metodo-wrap");
   if (wrap) wrap.style.display = chk.checked ? "block" : "none";
+}
+
+function togglePorCobrarVenta() {
+  const sel = document.getElementById("ven-estado-pago");
+  const wrap = document.getElementById("ven-pc-wrap");
+  const cliInput = document.getElementById("ven-cliente");
+  const metLbl = document.getElementById("ven-metodo-label");
+  const esPC = sel && sel.value === "por_cobrar";
+  if (wrap) wrap.style.display = esPC ? "block" : "none";
+  if (cliInput) cliInput.required = esPC;
+  if (metLbl) metLbl.innerText = esPC ? "Método de la seña (si entrega)" : "Método de pago";
+}
+
+function togglePorCobrarTaller() {
+  const sel = document.getElementById("cob-estado-pago");
+  const wrap = document.getElementById("cob-pc-wrap");
+  const metLbl = document.getElementById("cob-metodo-label");
+  const esPC = sel && sel.value === "por_cobrar";
+  if (wrap) wrap.style.display = esPC ? "block" : "none";
+  if (metLbl) metLbl.innerText = esPC ? "Método de la seña (si entrega)" : "Método de pago";
 }
 
 function toggleAlertas() {
@@ -710,7 +730,7 @@ function renderPorCobrar() {
     cont.innerHTML = `<div class="empty-state">
       <div class="empty-icon"><i class="fas fa-hand-holding-dollar"></i></div>
       <h3>${filtroCobrar === "cobrados" ? "Aún no hay cobros cerrados" : "Nada pendiente por cobrar"}</h3>
-      <p>Registrá un gasto compartido, préstamo o compra para otro y no pierdas el rastro entre meses.</p>
+      <p>Cargá una venta o reparación a crédito, o registrá manualmente un saldo pendiente de cliente.</p>
       <button class="btn btn-cyan" onclick="abrirModal('modal-por-cobrar')"><i class="fas fa-plus"></i> Nuevo registro</button>
     </div>`;
     return;
@@ -754,6 +774,7 @@ function renderPorCobrar() {
               <div class="item-title">${escaparHTML(item.persona)} · ${escaparHTML(item.concepto)}</div>
               <div class="item-meta">
                 ${badge}
+                ${item.origen ? `<span class="badge-pill badge-neutral">${escaparHTML(item.origen)}</span>` : ""}
                 <span><i class="far fa-calendar"></i> ${escaparHTML(item.fecha)}</span>
                 ${metaFecha}
               </div>
@@ -779,7 +800,7 @@ function renderPorCobrar() {
         ` : ""}
 
         <div class="item-actions">
-          <button class="btn btn-soft btn-sm" onclick="abrirEditPorCobrar('${limpiarJS(item.id)}', '${limpiarJS(item.persona)}', '${limpiarJS(item.concepto)}', ${total}, ${cobrado}, '${limpiarJS(item.fechaEstimada || "")}', '${limpiarJS(item.nota || "")}')">
+          <button class="btn btn-soft btn-sm" onclick="abrirEditPorCobrar('${limpiarJS(item.id)}', '${limpiarJS(item.persona)}', '${limpiarJS(item.concepto)}', ${total}, ${cobrado}, '${limpiarJS(item.fechaEstimada || "")}', '${limpiarJS(item.nota || "")}', '${limpiarJS(item.origen || "Otro")}')">
             <i class="fas fa-pen"></i> Editar
           </button>
           ${item.estado !== "Cobrado" ? `
@@ -1244,8 +1265,15 @@ function abrirEditInvById(id) {
 
 function abrirCobro(id, cli, eq, pres) {
   document.getElementById("cob-id").value = id;
+  document.getElementById("cob-cliente").value = cli;
+  document.getElementById("cob-equipo").value = eq;
   document.getElementById("cob-info").value = `${cli} - ${eq}`;
   document.getElementById("cob-monto").value = pres;
+  document.getElementById("cob-estado-pago").value = "contado";
+  document.getElementById("cob-pago-inicial").value = 0;
+  document.getElementById("cob-fecha-est").value = "";
+  document.getElementById("cob-nota").value = "";
+  togglePorCobrarTaller();
   abrirModal("modal-cobro");
 }
 
@@ -1295,7 +1323,7 @@ function abrirCobroPendiente(id, persona, concepto, saldo) {
   abrirModal("modal-cobrar-pendiente");
 }
 
-function abrirEditPorCobrar(id, persona, concepto, total, cobrado, fechaEst, nota) {
+function abrirEditPorCobrar(id, persona, concepto, total, cobrado, fechaEst, nota, origen) {
   document.getElementById("epc-id").value = id;
   document.getElementById("epc-persona").value = persona;
   document.getElementById("epc-concepto").value = concepto;
@@ -1303,6 +1331,8 @@ function abrirEditPorCobrar(id, persona, concepto, total, cobrado, fechaEst, not
   document.getElementById("epc-cobrado").value = cobrado;
   document.getElementById("epc-fecha-est").value = fechaEst || "";
   document.getElementById("epc-nota").value = nota || "";
+  const selOri = document.getElementById("epc-origen");
+  if (selOri) selOri.value = origen || "Otro";
   abrirModal("modal-edit-cobrar");
 }
 
@@ -1311,16 +1341,23 @@ function enviarVenta(e) {
   e.preventDefault();
   const sel = document.getElementById("ven-producto");
   const prodNombre = sel.options[sel.selectedIndex].text.split(" — ")[0];
+  const estadoPago = document.getElementById("ven-estado-pago").value;
   procesarEnvio({
     accion: "venta",
     idProducto: sel.value,
     producto: prodNombre,
     cantidad: document.getElementById("ven-cantidad").value,
     total: document.getElementById("ven-total").value,
-    metodo: document.getElementById("ven-metodo").value
+    metodo: document.getElementById("ven-metodo").value,
+    estadoPago: estadoPago,
+    cliente: document.getElementById("ven-cliente").value,
+    pagoInicial: document.getElementById("ven-pago-inicial").value || 0,
+    fechaEstimada: document.getElementById("ven-fecha-est").value || "",
+    nota: document.getElementById("ven-nota").value || ""
   }, "modal-venta", "form-venta", "btn-ven", () => {
     const prev = document.getElementById("ven-preview");
     if (prev) prev.style.display = "none";
+    togglePorCobrarVenta();
   });
 }
 
@@ -1371,10 +1408,18 @@ function enviarCobroTaller(e) {
   procesarEnvio({
     accion: "cobrar_taller",
     idOrden: document.getElementById("cob-id").value,
+    cliente: document.getElementById("cob-cliente").value,
+    equipo: document.getElementById("cob-equipo").value,
     concepto: document.getElementById("cob-info").value,
     montoCobrado: document.getElementById("cob-monto").value,
-    metodo: document.getElementById("cob-metodo").value
-  }, "modal-cobro", "form-cobro", "btn-cob");
+    metodo: document.getElementById("cob-metodo").value,
+    estadoPago: document.getElementById("cob-estado-pago").value,
+    pagoInicial: document.getElementById("cob-pago-inicial").value || 0,
+    fechaEstimada: document.getElementById("cob-fecha-est").value || "",
+    nota: document.getElementById("cob-nota").value || ""
+  }, "modal-cobro", "form-cobro", "btn-cob", () => {
+    togglePorCobrarTaller();
+  });
 }
 
 function enviarEditInv(e) {
@@ -1459,6 +1504,7 @@ function enviarPorCobrar(e) {
   procesarEnvio({
     accion: "por_cobrar",
     persona: document.getElementById("pc-persona").value,
+    origen: document.getElementById("pc-origen").value,
     concepto: document.getElementById("pc-concepto").value,
     montoTotal: document.getElementById("pc-monto").value,
     fechaEstimada: document.getElementById("pc-fecha-est").value,
@@ -1486,6 +1532,7 @@ function enviarEditPorCobrar(e) {
     accion: "editar_por_cobrar",
     id: document.getElementById("epc-id").value,
     persona: document.getElementById("epc-persona").value,
+    origen: document.getElementById("epc-origen").value,
     concepto: document.getElementById("epc-concepto").value,
     montoTotal: document.getElementById("epc-total").value,
     montoCobrado: document.getElementById("epc-cobrado").value,
@@ -1539,3 +1586,4 @@ function procesarEnvio(datos, idModal, idForm, idBtn, callbackExito = null) {
       }
     });
 }
+

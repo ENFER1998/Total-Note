@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.1 — Backend Google Apps Script
+// TOTAL NOTE v2.3 — Backend Google Apps Script
 // Compatible con todas las hojas existentes + nuevo módulo "Por_Cobrar"
 // =========================================================================
 
@@ -15,17 +15,73 @@ function obtenerHojaPorCobrar(ss) {
     hoja.appendRow([
       "ID",
       "Fecha_Origen",
-      "Persona",
+      "Cliente",
       "Concepto",
       "Monto_Total",
       "Monto_Cobrado",
       "Fecha_Estimada",
       "Estado",
-      "Nota"
+      "Nota",
+      "Origen"
     ]);
-    hoja.getRange(1, 1, 1, 9).setFontWeight("bold");
+    hoja.getRange(1, 1, 1, 10).setFontWeight("bold");
+  } else {
+    if (!hoja.getRange(1, 10).getValue()) {
+      hoja.getRange(1, 10).setValue("Origen").setFontWeight("bold");
+    }
+    if (hoja.getRange(1, 3).getValue() === "Persona") {
+      hoja.getRange(1, 3).setValue("Cliente").setFontWeight("bold");
+    }
   }
   return hoja;
+}
+
+/**
+ * Limpia todas las filas de datos (mantiene encabezados en fila 1) para empezar en 0.
+ * También podés ejecutarla directo desde el editor de Google Apps Script.
+ */
+function reiniciarPlanillaACero() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const nombres = ["Caja_General", "Inventario", "Taller", "Deudas_Suscripciones", "Por_Cobrar"];
+  nombres.forEach(nombre => {
+    const hoja = ss.getSheetByName(nombre);
+    if (hoja && hoja.getLastRow() > 1) {
+      hoja.deleteRows(2, hoja.getLastRow() - 1);
+    }
+  });
+}
+
+function crearRegistroPorCobrar(ss, fechaHoy, idUnico, cliente, concepto, montoTotal, pagoInicial, fechaEstimada, nota, origen, metodo) {
+  const hojaCob = obtenerHojaPorCobrar(ss);
+  const total = parseFloat(montoTotal) || 0;
+  const inicial = Math.min(total, Math.max(0, parseFloat(pagoInicial) || 0));
+  const estado = (inicial >= total && total > 0) ? "Cobrado" : (inicial > 0 ? "Parcial" : "Pendiente");
+  const fechaEst = fechaEstimada ? "'" + String(fechaEstimada).trim() : "";
+
+  hojaCob.appendRow([
+    "COB-" + idUnico,
+    fechaHoy,
+    cliente,
+    concepto,
+    total,
+    inicial,
+    fechaEst,
+    estado,
+    nota || "",
+    origen || "Otro"
+  ]);
+
+  if (inicial > 0) {
+    ss.getSheetByName("Caja_General").appendRow([
+      "TX-SEA-" + idUnico,
+      fechaHoy,
+      "Ingreso",
+      origen || "Por Cobrar",
+      `${cliente} - ${concepto} (Pago inicial / seña)`,
+      inicial,
+      metodo || "Efectivo"
+    ]);
+  }
 }
 
 /**
@@ -282,6 +338,7 @@ function doGet(e) {
         else if (!estado) estado = "Pendiente";
 
         let nota = dataCobrar[i][8] ? String(dataCobrar[i][8]).trim() : "";
+        let origen = dataCobrar[i][9] ? String(dataCobrar[i][9]).trim() : "Otro";
 
         dashboard.totalCobradoHistorico += montoCobrado;
         if (estado !== "Cobrado") {
@@ -310,7 +367,8 @@ function doGet(e) {
           fechaEstimadaStr: fechaEstStr,
           diasParaCobro: diasParaCobro,
           estado: estado,
-          nota: nota
+          nota: nota,
+          origen: origen
         });
       }
     }
@@ -331,16 +389,31 @@ function doPost(e) {
     let fechaHoy = Utilities.formatDate(new Date(), ZONA_HORARIA, "dd/MM/yyyy HH:mm:ss");
     let idUnico = Math.floor(10000 + Math.random() * 89999);
 
-    // --- VENTA ---
+    // --- VENTA (contado o a crédito -> Por Cobrar) ---
     if (p.accion === "venta") {
-      ss.getSheetByName("Caja_General").appendRow([
-        "TX-VEN-" + idUnico, fechaHoy, "Ingreso", "Ventas", p.producto, parseFloat(p.total) || 0, p.metodo
-      ]);
+      let totalVenta = parseFloat(p.total) || 0;
+      let cantVenta = parseInt(p.cantidad, 10) || 1;
+      let conceptoVenta = cantVenta > 1 ? `${p.producto} (x${cantVenta})` : p.producto;
+
+      if (p.estadoPago === "por_cobrar") {
+        let cliente = p.cliente ? String(p.cliente).trim() : "Cliente";
+        crearRegistroPorCobrar(
+          ss, fechaHoy, idUnico,
+          cliente, conceptoVenta, totalVenta,
+          p.pagoInicial || 0, p.fechaEstimada || "",
+          p.nota || "", "Venta de artículo", p.metodo || "Efectivo"
+        );
+      } else {
+        ss.getSheetByName("Caja_General").appendRow([
+          "TX-VEN-" + idUnico, fechaHoy, "Ingreso", "Ventas", conceptoVenta, totalVenta, p.metodo
+        ]);
+      }
+
       let hojaInv = ss.getSheetByName("Inventario");
       let dataInv = hojaInv.getDataRange().getValues();
       for (let i = 1; i < dataInv.length; i++) {
         if (dataInv[i][0] == p.idProducto) {
-          let nuevoStock = Math.max(0, (parseInt(dataInv[i][5], 10) || 0) - (parseInt(p.cantidad, 10) || 1));
+          let nuevoStock = Math.max(0, (parseInt(dataInv[i][5], 10) || 0) - cantVenta);
           hojaInv.getRange(i + 1, 6).setValue(nuevoStock);
           break;
         }
@@ -364,16 +437,32 @@ function doPost(e) {
     else if (p.accion === "cobrar_taller") {
       let hojaTal = ss.getSheetByName("Taller");
       let dataTal = hojaTal.getDataRange().getValues();
+      let clienteTal = p.cliente ? String(p.cliente).trim() : "";
+      let equipoTal = p.equipo ? String(p.equipo).trim() : p.concepto;
+      let montoFinal = parseFloat(p.montoCobrado) || 0;
+
       for (let i = 1; i < dataTal.length; i++) {
         if (dataTal[i][0] == p.idOrden) {
+          if (!clienteTal) clienteTal = String(dataTal[i][2] || "Cliente").trim();
+          if (!p.equipo) equipoTal = String(dataTal[i][3] || p.concepto).trim();
           hojaTal.getRange(i + 1, 6).setValue("Entregado");
-          hojaTal.getRange(i + 1, 8).setValue(parseFloat(p.montoCobrado) || 0);
+          hojaTal.getRange(i + 1, 8).setValue(montoFinal);
           break;
         }
       }
-      ss.getSheetByName("Caja_General").appendRow([
-        "TX-TAL-" + idUnico, fechaHoy, "Ingreso", "Servicio Técnico", p.concepto, parseFloat(p.montoCobrado) || 0, p.metodo
-      ]);
+
+      if (p.estadoPago === "por_cobrar") {
+        crearRegistroPorCobrar(
+          ss, fechaHoy, idUnico,
+          clienteTal || "Cliente", equipoTal || p.concepto, montoFinal,
+          p.pagoInicial || 0, p.fechaEstimada || "",
+          p.nota || "", "Reparación / Taller", p.metodo || "Efectivo"
+        );
+      } else {
+        ss.getSheetByName("Caja_General").appendRow([
+          "TX-TAL-" + idUnico, fechaHoy, "Ingreso", "Servicio Técnico", p.concepto, montoFinal, p.metodo
+        ]);
+      }
     }
     else if (p.accion === "editar_taller") {
       let hoja = ss.getSheetByName("Taller");
@@ -490,30 +579,23 @@ function doPost(e) {
 
     // --- NUEVO: POR COBRAR ---
     else if (p.accion === "por_cobrar") {
-      let hojaCob = obtenerHojaPorCobrar(ss);
+      let cliente = p.persona || p.cliente || "Cliente";
+      let origen = p.origen || "Otro";
       let montoTotal = parseFloat(p.montoTotal) || 0;
-      let fechaEst = p.fechaEstimada ? "'" + String(p.fechaEstimada).trim() : "";
+      crearRegistroPorCobrar(
+        ss, fechaHoy, idUnico,
+        cliente, p.concepto, montoTotal,
+        0, p.fechaEstimada || "",
+        p.nota || "", origen, p.metodo || "Efectivo"
+      );
 
-      hojaCob.appendRow([
-        "COB-" + idUnico,
-        fechaHoy,
-        p.persona,
-        p.concepto,
-        montoTotal,
-        0,
-        fechaEst,
-        "Pendiente",
-        p.nota || ""
-      ]);
-
-      // Si salió plata de Caja al momento de prestar/comprar para otro
       if (p.registrarGasto) {
         ss.getSheetByName("Caja_General").appendRow([
           "TX-ADE-" + idUnico,
           fechaHoy,
           "Egreso",
           "Adelanto / Por Cobrar",
-          `${p.persona} - ${p.concepto}`,
+          `${cliente} - ${p.concepto}`,
           montoTotal,
           p.metodo || "Efectivo"
         ]);
@@ -570,6 +652,7 @@ function doPost(e) {
           hojaCob.getRange(i + 1, 7).setValue(fechaEst);
           hojaCob.getRange(i + 1, 8).setValue(estado);
           hojaCob.getRange(i + 1, 9).setValue(p.nota || "");
+          if (p.origen !== undefined) hojaCob.getRange(i + 1, 10).setValue(p.origen || "Otro");
           break;
         }
       }
