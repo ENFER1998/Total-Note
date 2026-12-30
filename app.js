@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.0 — Lógica Frontend
+// TOTAL NOTE v2.1 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
@@ -174,9 +174,98 @@ function abrirCajaConTipo(tipo) {
 function cambiarCatCaja() {
   const tipo = document.getElementById("caja-tipo").value;
   const catInput = document.getElementById("caja-categoria");
+  if (!catInput) return;
   if (tipo === "Ingreso" && !catInput.value) {
     catInput.value = "Ajuste Capital";
+  } else if (tipo === "Egreso" && catInput.value === "Ajuste Capital") {
+    catInput.value = "";
   }
+}
+
+function toggleMetodoInv() {
+  const chk = document.getElementById("inv-gasto");
+  const wrap = document.getElementById("inv-metodo-wrap");
+  if (wrap) wrap.style.display = chk && chk.checked ? "block" : "none";
+}
+
+// ==================== COMPRESIÓN Y VISTA PREVIA DE MINIATURAS ====================
+function setPreviewFoto(prefijo, src) {
+  const box = document.getElementById(`${prefijo}-thumb-preview`);
+  const hidden = document.getElementById(`${prefijo}-miniatura`);
+  const btnClear = document.getElementById(`${prefijo}-foto-clear`);
+  if (hidden) hidden.value = src || "";
+  if (box) {
+    if (src) {
+      box.innerHTML = `<img src="${src}" alt="Miniatura">`;
+    } else {
+      box.innerHTML = `<i class="fas fa-image"></i>`;
+    }
+  }
+  if (btnClear) btnClear.style.display = src ? "inline-flex" : "none";
+}
+
+function limpiarFoto(prefijo) {
+  const fileInput = document.getElementById(`${prefijo}-foto-file`);
+  if (fileInput) fileInput.value = "";
+  setPreviewFoto(prefijo, "");
+}
+
+function procesarFotoInput(input, prefijo) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    mostrarToast("Elegí un archivo de imagen válido", true);
+    input.value = "";
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 260;
+      let w = img.width;
+      let h = img.height;
+      if (w > h && w > maxSide) {
+        h = Math.round((h * maxSide) / w);
+        w = maxSide;
+      } else if (h >= w && h > maxSide) {
+        w = Math.round((w * maxSide) / h);
+        h = maxSide;
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      let dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+      if (dataUrl.length > 42000) dataUrl = canvas.toDataURL("image/jpeg", 0.55);
+      if (dataUrl.length > 42000) dataUrl = canvas.toDataURL("image/jpeg", 0.42);
+      if (dataUrl.length > 47000) {
+        mostrarToast("La foto sigue siendo muy pesada, probá otra", true);
+        limpiarFoto(prefijo);
+        return;
+      }
+      setPreviewFoto(prefijo, dataUrl);
+      mostrarToast("Miniatura lista");
+    };
+    img.onerror = () => mostrarToast("No se pudo leer la imagen", true);
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function abrirFotoGrande(id) {
+  if (!estadoDatos || !estadoDatos.listaInventario) return;
+  const item = estadoDatos.listaInventario.find(p => String(p.id) === String(id));
+  if (!item || !item.miniatura) return;
+  document.getElementById("foto-modal-title").innerText = item.desc || "Foto del artículo";
+  document.getElementById("foto-modal-img").src = item.miniatura;
+  abrirModal("modal-foto");
 }
 
 function toggleMetodoPorCobrar() {
@@ -409,13 +498,22 @@ function renderDonutGastos(listaEgresos, total) {
     return;
   }
 
+  const totalEfectivo = listaEgresos
+    .filter(m => String(m.metodo || "Efectivo").toLowerCase().includes("efect"))
+    .reduce((a, m) => a + (parseFloat(m.monto) || 0), 0);
+  const totalTransf = Math.max(0, total - totalEfectivo);
+
   const agrupado = listaEgresos.reduce((acc, mov) => {
     const cat = mov.categoria || "Otros";
-    const conc = mov.concepto || "Varios";
-    if (!acc[cat]) acc[cat] = { total: 0, conceptos: {} };
+    if (!acc[cat]) acc[cat] = { total: 0, movimientos: [] };
     const m = parseFloat(mov.monto) || 0;
     acc[cat].total += m;
-    acc[cat].conceptos[conc] = (acc[cat].conceptos[conc] || 0) + m;
+    acc[cat].movimientos.push({
+      concepto: mov.concepto || "Varios",
+      fecha: mov.fecha || "",
+      metodo: mov.metodo || "Efectivo",
+      monto: m
+    });
     return acc;
   }, {});
 
@@ -424,9 +522,7 @@ function renderDonutGastos(listaEgresos, total) {
       categoria: cat,
       total: agrupado[cat].total,
       pct: (agrupado[cat].total / total) * 100,
-      conceptos: Object.keys(agrupado[cat].conceptos)
-        .map(c => ({ nombre: c, monto: agrupado[cat].conceptos[c] }))
-        .sort((a, b) => b.monto - a.monto)
+      movimientos: agrupado[cat].movimientos
     }))
     .sort((a, b) => b.total - a.total);
 
@@ -467,10 +563,16 @@ function renderDonutGastos(listaEgresos, total) {
           </div>
         </summary>
         <div class="cat-details">
-          ${g.conceptos.map(c => `
-            <div class="cat-detail-row">
-              <span class="text-muted">${escaparHTML(c.nombre)}</span>
-              <strong class="tabular">${fmt(c.monto)}</strong>
+          ${g.movimientos.map(mv => `
+            <div class="expense-row-detail">
+              <div class="expense-row-left">
+                <strong>${escaparHTML(mv.concepto)}</strong>
+                <div class="expense-meta-pills">
+                  <span><i class="far fa-calendar"></i> ${escaparHTML(mv.fecha)}</span>
+                  <span class="badge-pill badge-neutral" style="padding:1px 7px; font-size:0.66rem;">${escaparHTML(mv.metodo)}</span>
+                </div>
+              </div>
+              <strong class="tabular text-rose" style="white-space:nowrap;">-${fmt(mv.monto)}</strong>
             </div>
           `).join("")}
         </div>
@@ -479,6 +581,11 @@ function renderDonutGastos(listaEgresos, total) {
   }).join("");
 
   cont.innerHTML = `
+    <div class="spending-method-bar">
+      <span class="method-chip"><i class="fas fa-receipt text-muted"></i> Movimientos: <strong>${listaEgresos.length}</strong></span>
+      <span class="method-chip"><i class="fas fa-money-bill-wave text-emerald"></i> Efectivo: <strong class="monto-sensible">${fmt(totalEfectivo)}</strong></span>
+      <span class="method-chip"><i class="fas fa-building-columns text-indigo"></i> Transf.: <strong class="monto-sensible">${fmt(totalTransf)}</strong></span>
+    </div>
     <div class="spending-layout">
       <div class="donut-wrap">
         <svg width="170" height="170" viewBox="0 0 170 170" aria-label="Gráfico de gastos">
@@ -729,12 +836,15 @@ function renderInventario() {
       const badgeCls = stockBajo ? "badge-rose" : "badge-indigo";
       const avCls = item.tipo === "Notebook" ? "av-indigo" : (item.tipo === "Repuesto" ? "av-amber" : "av-cyan");
       const icono = item.tipo === "Notebook" ? "fa-laptop" : (item.tipo === "Repuesto" ? "fa-microchip" : "fa-plug");
+      const mediaHTML = item.miniatura
+        ? `<img src="${escaparHTML(item.miniatura)}" alt="${escaparHTML(item.desc)}" class="item-thumb" onclick="abrirFotoGrande('${limpiarJS(item.id)}')">`
+        : `<div class="avatar ${avCls}" style="width:48px;height:48px;"><i class="fas ${icono}"></i></div>`;
 
       return `
         <div class="item-card">
           <div class="item-card-row">
             <div class="item-left">
-              <div class="avatar ${avCls}"><i class="fas ${icono}"></i></div>
+              ${mediaHTML}
               <div class="item-info">
                 <div class="item-title">${escaparHTML(item.desc)}</div>
                 <div class="item-meta">
@@ -750,7 +860,7 @@ function renderInventario() {
             </div>
           </div>
           <div class="item-actions">
-            <button class="btn btn-soft btn-sm" onclick="abrirEditInv('${limpiarJS(item.id)}', '${limpiarJS(item.tipo)}', '${limpiarJS(item.desc)}', ${item.costo}, ${item.precio}, ${item.stock}, ${item.minimo})">
+            <button class="btn btn-soft btn-sm" onclick="abrirEditInvById('${limpiarJS(item.id)}')">
               <i class="fas fa-pen"></i> Editar
             </button>
           </div>
@@ -985,6 +1095,23 @@ function renderCaja() {
   elNeto.innerText = fmt(sumIn - sumOut);
   elNeto.className = `monto-sensible ${(sumIn - sumOut) < 0 ? "text-rose" : "text-emerald"}`;
 
+  let efNet = 0, trNet = 0;
+  filtrados.forEach(m => {
+    const val = (parseFloat(m.monto) || 0) * (m.tipo === "Ingreso" ? 1 : -1);
+    if (String(m.metodo || "Efectivo").toLowerCase().includes("efect")) efNet += val;
+    else trNet += val;
+  });
+  const elEf = document.getElementById("caja-efectivo-neto");
+  const elTr = document.getElementById("caja-transf-neto");
+  if (elEf) {
+    elEf.innerText = fmt(efNet);
+    elEf.className = `monto-sensible ${efNet < 0 ? "text-rose" : "text-emerald"}`;
+  }
+  if (elTr) {
+    elTr.innerText = fmt(trNet);
+    elTr.className = `monto-sensible ${trNet < 0 ? "text-rose" : "text-emerald"}`;
+  }
+
   if (filtrados.length === 0) {
     cont.innerHTML = `<div class="empty-state">
       <div class="empty-icon"><i class="fas fa-wallet"></i></div>
@@ -1075,7 +1202,44 @@ function autocompletarPrecio() {
   const id = document.getElementById("ven-producto").value;
   const prod = stockDisponible.find(p => p.id == id);
   const cant = parseInt(document.getElementById("ven-cantidad").value, 10) || 1;
-  if (prod) document.getElementById("ven-total").value = prod.precio * cant;
+  const prev = document.getElementById("ven-preview");
+  const prevImg = document.getElementById("ven-preview-img");
+  const prevName = document.getElementById("ven-preview-name");
+  const prevStock = document.getElementById("ven-preview-stock");
+
+  if (prod) {
+    document.getElementById("ven-total").value = prod.precio * cant;
+    if (prev) {
+      if (prod.miniatura) {
+        prevImg.src = prod.miniatura;
+        prevImg.style.display = "block";
+      } else {
+        prevImg.style.display = "none";
+      }
+      prevName.innerText = prod.nombre;
+      prevStock.innerText = `Stock disponible: ${prod.stock ?? "-"} u. · Unit.: ${fmt(prod.precio)}`;
+      prev.style.display = "flex";
+    }
+  } else if (prev) {
+    prev.style.display = "none";
+  }
+}
+
+function abrirEditInvById(id) {
+  if (!estadoDatos || !estadoDatos.listaInventario) return;
+  const item = estadoDatos.listaInventario.find(p => String(p.id) === String(id));
+  if (!item) return;
+  document.getElementById("ei-id").value = item.id;
+  document.getElementById("ei-tipo").value = item.tipo;
+  document.getElementById("ei-desc").value = item.desc;
+  document.getElementById("ei-costo").value = item.costo;
+  document.getElementById("ei-precio").value = item.precio;
+  document.getElementById("ei-stock").value = item.stock;
+  document.getElementById("ei-min").value = item.minimo;
+  const fileInput = document.getElementById("ei-foto-file");
+  if (fileInput) fileInput.value = "";
+  setPreviewFoto("ei", item.miniatura || "");
+  abrirModal("modal-edit-inv");
 }
 
 function abrirCobro(id, cli, eq, pres) {
@@ -1154,7 +1318,10 @@ function enviarVenta(e) {
     cantidad: document.getElementById("ven-cantidad").value,
     total: document.getElementById("ven-total").value,
     metodo: document.getElementById("ven-metodo").value
-  }, "modal-venta", "form-venta", "btn-ven");
+  }, "modal-venta", "form-venta", "btn-ven", () => {
+    const prev = document.getElementById("ven-preview");
+    if (prev) prev.style.display = "none";
+  });
 }
 
 function enviarCaja(e) {
@@ -1190,8 +1357,13 @@ function enviarInventario(e) {
     precio: document.getElementById("inv-precio").value,
     stock: document.getElementById("inv-stock").value,
     minimo: document.getElementById("inv-min").value,
-    registrarGasto: document.getElementById("inv-gasto").checked
-  }, "modal-inventario", "form-inventario", "btn-inv");
+    miniatura: document.getElementById("inv-miniatura").value || "",
+    registrarGasto: document.getElementById("inv-gasto").checked,
+    metodo: document.getElementById("inv-metodo").value
+  }, "modal-inventario", "form-inventario", "btn-inv", () => {
+    limpiarFoto("inv");
+    toggleMetodoInv();
+  });
 }
 
 function enviarCobroTaller(e) {
@@ -1215,8 +1387,11 @@ function enviarEditInv(e) {
     costo: document.getElementById("ei-costo").value,
     precio: document.getElementById("ei-precio").value,
     stock: document.getElementById("ei-stock").value,
-    minimo: document.getElementById("ei-min").value
-  }, "modal-edit-inv", "form-edit-inv", "btn-ei");
+    minimo: document.getElementById("ei-min").value,
+    miniatura: document.getElementById("ei-miniatura").value || ""
+  }, "modal-edit-inv", "form-edit-inv", "btn-ei", () => {
+    limpiarFoto("ei");
+  });
 }
 
 function enviarEditTaller(e) {

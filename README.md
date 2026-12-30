@@ -1,34 +1,28 @@
-# Total Note v2.0
+# Total Note v2.1
 
 Aplicación web de gestión financiera personal, inventario, taller y cuentas por cobrar/pagar conectada a **Google Sheets** mediante **Google Apps Script**.
 
-## Novedades de esta versión (v2.0)
+## Novedades de v2.1 (incluye todo v2.0)
 
-- **Nuevo módulo "Por Cobrar":** Pensado para gastos adelantados, préstamos o compras compartidas (ej. celular) que se cobran en otro mes.
-  - Barra de progreso para **cobros totales o parciales**.
-  - Opción **"Descontar de Caja ahora"** al crear el registro.
-  - Al confirmar un cobro, se registra automáticamente el **ingreso en `Caja_General`** en el mes actual.
-  - Alertas automáticas cuando la fecha estimada está próxima o vencida.
-  - La pestaña `Por_Cobrar` se crea **automáticamente** en Google Sheets al actualizar el script.
-- **Rediseño visual completo:**
-  - Interfaz moderna responsive: **barra inferior flotante** en móvil y **sidebar fija** en escritorio.
-  - **Modo claro / oscuro** guardado automáticamente.
-  - Tarjeta de balance con **selector de mes**, **ojo de privacidad** para ocultar montos y **acciones rápidas**.
-  - **Gráfico circular (SVG Donut)** de gastos del mes con desglose expandible por categoría y concepto.
-  - Buscadores en tiempo real y filtros en *Por Cobrar*, *Inventario*, *Taller* y *Caja*.
-- **Correcciones incluidas:**
-  - Se corrigió el envío de `cuotasTotales` y `diaVenc` al registrar nuevas obligaciones.
-  - El total de venta se recalcula automáticamente al cambiar la cantidad.
-  - Formato de moneda guaraníes (`PYG`) sin decimales innecesarios.
+- **Miniaturas en Inventario & Ventas:**
+  - Podés cargar o sacar una foto al **agregar** o **editar** cualquier artículo.
+  - Se comprime automáticamente en el navegador (máx. 260×260 px JPEG) para guardarse liviana en la **columna H (`Miniatura`)** de la hoja `Inventario` (sin permisos extra de Drive).
+  - La foto se muestra al lado del nombre del artículo, se puede tocar para **verla en grande**, y también aparece como **vista previa con stock disponible** al registrar una venta.
+- **Control y detalle de gastos más claro:**
+  - En el **Dashboard**, el panel de gastos muestra cantidad de movimientos, total en **Efectivo** vs. **Transferencia**, gráfico circular por categoría y, al desplegar cada categoría, **cada movimiento individual** con fecha, método de pago y monto.
+  - En **Movimientos de Caja**, se suma la fila de **Efectivo neto** y **Transferencia neta** para cuadrar caja física y banco al instante.
+  - Al agregar stock con **"Restar costo de la Caja"**, ahora elegís si pagaste en **Efectivo** o **Transferencia**.
+- **Módulo Por Cobrar (de Yanina):** gastos adelantados, préstamos o compras compartidas entre meses, con cobros totales/parciales, descuento opcional de caja al crear, ingreso automático en `Caja_General` al cobrar y alertas de vencimiento.
+- **Diseño moderno v2.1:** modo claro/oscuro, barra inferior móvil + sidebar fija en escritorio, selector de mes, ojo de privacidad, acciones rápidas y buscadores/filtros en todas las vistas.
 
 ## Cómo actualizar tu sistema
 
-### 1. Actualizar Google Apps Script (`codigo.gs`)
+### 1. Google Apps Script (`codigo.gs`)
 1. Abrí tu planilla de Google Sheets → **Extensiones → Apps Script**.
-2. Reemplazá todo el contenido del archivo de script con el nuevo `codigo.gs`.
-3. Guardá (**Ctrl + S**) y hacé clic en **Implementar → Gestionar implementaciones → Editar (lápiz) → Versión: Nueva versión → Implementar**.
-   *(Así mantenés la misma URL de Web App sin tener que cambiarla en `app.js`.)*
+2. Reemplazá todo el contenido del script por el nuevo `codigo.gs`.
+3. Guardá (**Ctrl + S**) → **Implementar → Gestionar implementaciones → Editar (lápiz) → Versión: Nueva versión → Implementar** (conservás la misma URL de Web App).
+   - La pestaña `Por_Cobrar` y el encabezado `Miniatura` en la columna H de `Inventario` se crean automáticamente.
 
-### 2. Actualizar GitHub
-1. Subí los archivos `index.html`, `style.css`, `app.js`, `codigo.gs` y `README.md` a la rama `main` de tu repositorio `ENFER1998/Total-Note` (reemplazando los anteriores).
-2. Esperá unos segundos a que GitHub Pages actualice y recargá la página con limpieza de caché (`Ctrl + F5`).
+### 2. GitHub
+1. Subí los archivos del `.zip` (`index.html`, `style.css`, `app.js`, `codigo.gs`, `README.md`) a la rama `main` de tu repositorio `ENFER1998/Total-Note` reemplazando los anteriores.
+2. Recargá la página con `Ctrl + F5` para limpiar caché.

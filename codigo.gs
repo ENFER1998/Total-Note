@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2 — Backend Google Apps Script
+// TOTAL NOTE v2.1 — Backend Google Apps Script
 // Compatible con todas las hojas existentes + nuevo módulo "Por_Cobrar"
 // =========================================================================
 
@@ -151,11 +151,12 @@ function doGet(e) {
         let costo = parseFloat(dataInv[i][3]) || 0, precio = parseFloat(dataInv[i][4]) || 0;
         let stock = parseInt(dataInv[i][5], 10) || 0;
         let min = (dataInv[i][6] === "" || dataInv[i][6] == null) ? 0 : parseInt(dataInv[i][6], 10);
+        let miniatura = dataInv[i][7] ? String(dataInv[i][7]).trim() : "";
 
         dashboard.capitalInventario += (costo * stock);
-        if (stock > 0) dashboard.productosStock.push({ id: id, nombre: desc, precio: precio, stock: stock });
+        if (stock > 0) dashboard.productosStock.push({ id: id, nombre: desc, precio: precio, stock: stock, miniatura: miniatura });
         if (stock <= min && min > 0) dashboard.stockBajo.push(`Quedan ${stock} u. de ${desc}`);
-        dashboard.listaInventario.push({ id: id, tipo: tipo, desc: desc, costo: costo, precio: precio, stock: stock, minimo: min });
+        dashboard.listaInventario.push({ id: id, tipo: tipo, desc: desc, costo: costo, precio: precio, stock: stock, minimo: min, miniatura: miniatura });
       }
     }
 
@@ -390,10 +391,18 @@ function doPost(e) {
 
     // --- INVENTARIO ---
     else if (p.accion === "inventario") {
+      let hojaInv = ss.getSheetByName("Inventario");
+      if (!hojaInv.getRange(1, 8).getValue()) {
+        hojaInv.getRange(1, 8).setValue("Miniatura").setFontWeight("bold");
+      }
       let costo = parseFloat(p.costo) || 0;
       let stock = parseInt(p.stock, 10) || 0;
-      ss.getSheetByName("Inventario").appendRow([
-        "PROD-" + idUnico, p.tipo, p.descripcion, costo, parseFloat(p.precio) || 0, stock, parseInt(p.minimo, 10) || 0
+      let miniatura = p.miniatura ? String(p.miniatura).trim() : "";
+      if (miniatura.length > 48000) {
+        throw new Error("La miniatura es demasiado pesada. Probá con otra imagen.");
+      }
+      hojaInv.appendRow([
+        "PROD-" + idUnico, p.tipo, p.descripcion, costo, parseFloat(p.precio) || 0, stock, parseInt(p.minimo, 10) || 0, miniatura
       ]);
       if (p.registrarGasto) {
         ss.getSheetByName("Caja_General").appendRow([
@@ -403,6 +412,9 @@ function doPost(e) {
     }
     else if (p.accion === "editar_inventario") {
       let hoja = ss.getSheetByName("Inventario");
+      if (!hoja.getRange(1, 8).getValue()) {
+        hoja.getRange(1, 8).setValue("Miniatura").setFontWeight("bold");
+      }
       let data = hoja.getDataRange().getValues();
       for (let i = 1; i < data.length; i++) {
         if (data[i][0] == p.id) {
@@ -412,6 +424,13 @@ function doPost(e) {
           hoja.getRange(i + 1, 5).setValue(parseFloat(p.precio) || 0);
           hoja.getRange(i + 1, 6).setValue(parseInt(p.stock, 10) || 0);
           hoja.getRange(i + 1, 7).setValue(parseInt(p.minimo, 10) || 0);
+          if (p.miniatura !== undefined) {
+            let miniatura = p.miniatura ? String(p.miniatura).trim() : "";
+            if (miniatura.length > 48000) {
+              throw new Error("La miniatura es demasiado pesada. Probá con otra imagen.");
+            }
+            hoja.getRange(i + 1, 8).setValue(miniatura);
+          }
           break;
         }
       }
