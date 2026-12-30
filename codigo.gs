@@ -1,9 +1,10 @@
 // =========================================================================
-// TOTAL NOTE v2.8 — Backend (Fotos HD en Drive) Google Apps Script
+// TOTAL NOTE v3.0 — Backend Completo Google Apps Script
 // Compatible con todas las hojas existentes + nuevo módulo "Por_Cobrar"
 // =========================================================================
 
 const ZONA_HORARIA = "America/Asuncion";
+const CARPETA_FOTOS_ID = "109OR0RCnxK5qmPz0phgkEQVEcmkzdJoB";
 
 /**
  * Obtiene o crea la hoja "Por_Cobrar" con sus encabezados si no existe.
@@ -28,8 +29,7 @@ function guardarFotoEnDrive(miniaturaData, nombreBase) {
     let fileName = `TN_${limpio}_${new Date().getTime()}.${ext}`;
     let blob = Utilities.newBlob(bytes, mimeType, fileName);
 
-    let folders = DriveApp.getFoldersByName("TotalNote_Fotos");
-    let folder = folders.hasNext() ? folders.next() : DriveApp.createFolder("TotalNote_Fotos");
+    let folder = DriveApp.getFolderById(CARPETA_FOTOS_ID);
     let file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
@@ -37,6 +37,16 @@ function guardarFotoEnDrive(miniaturaData, nombreBase) {
   }
 
   return "";
+}
+
+
+/**
+ * Ejecutá esta función UNA SOLA VEZ desde el editor de Apps Script
+ * para autorizar el permiso de Google Drive sobre tu carpeta de Total Note.
+ */
+function autorizarDrive() {
+  const carpeta = DriveApp.getFolderById(CARPETA_FOTOS_ID);
+  Logger.log("OK — Carpeta autorizada: " + carpeta.getName());
 }
 
 function obtenerHojaPorCobrar(ss) {
