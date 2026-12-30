@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.6 — Lógica Frontend
+// TOTAL NOTE v2.7 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 

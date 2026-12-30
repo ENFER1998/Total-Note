@@ -1,22 +1,25 @@
-// Service Worker de Total Note v2.5
-const CACHE_NAME = "total-note-v2-6";
+// Service Worker de Total Note v2.7
+const CACHE_NAME = "total-note-v2-7";
 const ASSETS_CACHE = [
   "./",
   "./index.html",
-  "./style.css?v=2.6",
-  "./app.js?v=2.6",
+  "./style.css?v=2.7",
+  "./app.js?v=2.7",
   "./manifest.json",
-  "./icons/logo-mark.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/icon-512-maskable.png",
-  "./icons/apple-touch-icon.png",
-  "./icons/favicon.png"
+  "./icon-192.png",
+  "./icon-512.png",
+  "./icon-512-maskable.png",
+  "./apple-touch-icon.png",
+  "./favicon.png"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_CACHE)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        ASSETS_CACHE.map((url) => cache.add(url).catch(() => {}))
+      )
+    ).then(() => self.skipWaiting())
   );
 });
 
