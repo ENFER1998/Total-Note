@@ -1,5 +1,5 @@
 // =========================================================================
-// TOTAL NOTE v2.3 — Lógica Frontend
+// TOTAL NOTE v2.5 — Lógica Frontend
 // Conectado al Web App de Google Apps Script del usuario
 // =========================================================================
 
@@ -20,7 +20,7 @@ const TITULOS_VISTA = {
 };
 
 const PALETA_GRAFICO = [
-  "#4f46e5", "#0ea5e9", "#f43f5e", "#f59e0b", "#10b981", "#8b5cf6", "#ec4899", "#64748b"
+  "#7ba5a4", "#1f2734", "#f43f5e", "#f59e0b", "#10b981", "#4f7d7c", "#0ea5e9", "#94a3b8"
 ];
 
 const monedaPYG = new Intl.NumberFormat("es-PY", {
@@ -1587,3 +1587,41 @@ function procesarEnvio(datos, idModal, idForm, idBtn, callbackExito = null) {
     });
 }
 
+
+// ==================== PWA: INSTALACIÓN & SERVICE WORKER ====================
+let eventoInstalacionPWA = null;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  eventoInstalacionPWA = e;
+  const btn = document.getElementById("btn-instalar-pwa");
+  if (btn) btn.style.display = "flex";
+});
+
+window.addEventListener("appinstalled", () => {
+  eventoInstalacionPWA = null;
+  const btn = document.getElementById("btn-instalar-pwa");
+  if (btn) btn.style.display = "none";
+  mostrarToast("Total Note instalada");
+});
+
+function instalarPWA() {
+  if (!eventoInstalacionPWA) {
+    mostrarToast("Usá el ícono de instalar en la barra de Chrome");
+    return;
+  }
+  eventoInstalacionPWA.prompt();
+  eventoInstalacionPWA.userChoice.then(() => {
+    eventoInstalacionPWA = null;
+    const btn = document.getElementById("btn-instalar-pwa");
+    if (btn) btn.style.display = "none";
+  });
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch((err) => {
+      console.warn("No se pudo registrar el Service Worker:", err);
+    });
+  });
+}
